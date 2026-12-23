@@ -34,6 +34,7 @@ función y señala los criterios pendientes.
 - Una regla solo se guarda con confirmación en el teléfono.
 - Un descanso sin presupuesto funciona con el acceso de uso denegado.
 - El descanso nocturno respeta el día de inicio y termina a la hora elegida.
+- Los horarios de una misma aplicación usan días de inicio distintos, incluso en pausa.
 - Los avisos son visibles y se pueden detener desde la notificación.
 - La API no entrega propuestas vencidas ni acepta reemplazos con una revisión obsoleta.
 - Consultar una propuesta no comparte la lista de aplicaciones ni un informe.

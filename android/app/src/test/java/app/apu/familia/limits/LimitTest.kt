@@ -10,6 +10,42 @@ class LimitTest {
     private val night = Rule(45, 1, Rest(22 * 60, 6 * 60))
     private fun at(hour: Int, minute: Int = 0) = monday.plusSeconds((hour * 60L + minute) * 60)
 
+    @Test fun weekdayAndWeekendRulesStayIndependent() {
+        val school = AppLimit("books", night.copy(days = 31))
+        val weekend = AppLimit("books", Rule(90, 96, null))
+        val other = school.copy(target = "other")
+        val rules = listOf(school, other).updated(null, weekend)
+        assertEquals(listOf(school, weekend, other), rules)
+        assertEquals(0, rules.freeDays("books"))
+        assertEquals(31, rules.freeDays("books", school))
+        assertEquals(96, rules.freeDays("other"))
+        assertEquals(127, rules.freeDays("unused"))
+        val saturday = at(5 * 24 + 3)
+        assertTrue(school.rule.status(saturday, 50).resting)
+        assertNull(school.rule.status(saturday, 50).budget)
+        assertEquals(40, weekend.rule.status(saturday, 50).remaining)
+        assertEquals(listOf(school, other), rules.updated(weekend, null))
+    }
+
+    @Test fun rejectConflictsEvenWhenPausedAndRequireCurrentState() {
+        val paused = AppLimit("books", night, enabled = false)
+        val next = AppLimit("books", night.copy(days = 2))
+        val conflict = next.copy(rule = night.copy(days = 3))
+        val rules = listOf(paused, next)
+        assertThrows(IllegalArgumentException::class.java) { rules.updated(null, conflict) }
+        assertThrows(IllegalArgumentException::class.java) { rules.updated(next, conflict) }
+        assertThrows(IllegalArgumentException::class.java) { rules.updated(next, next.copy(target = "other")) }
+        assertThrows(IllegalStateException::class.java) { rules.updated(paused.copy(enabled = true), null) }
+        assertEquals(124, rules.freeDays("books"))
+    }
+
+    @Test fun changingAFullListDoesNotConsumeAnotherSlot() {
+        val rules = List(MAX_RULES) { AppLimit("app$it", night) }
+        val updated = rules.first().copy(rule = night.copy(days = 2))
+        assertThrows(IllegalArgumentException::class.java) { rules.updated(null, updated) }
+        assertEquals(updated, rules.updated(rules.first(), updated).first())
+    }
+
     @Test fun onlyActiveMinuteBudgetsRequireUsageAccess() {
         val rest = AppLimit("", Rule(null, 127, Rest(10, 15)))
         val budget = AppLimit("example.app", night)

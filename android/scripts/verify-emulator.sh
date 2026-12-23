@@ -6,8 +6,8 @@ if [[ ${APU_TEST_EMULATOR:-} != 1 ]]; then
   exit 2
 fi
 case "${1:-permissions}" in
-  core|permissions|usage|location|limits) ;;
-  *) echo "Uso: verify-emulator.sh [core|permissions|usage|location|limits]" >&2; exit 2 ;;
+  core|permissions|usage|location|limits|threshold) ;;
+  *) echo "Uso: verify-emulator.sh [core|permissions|usage|location|limits|threshold]" >&2; exit 2 ;;
 esac
 serial=$(adb -e get-serialno | tr -d '\r')
 [[ $serial =~ ^emulator-[0-9]+$ ]] || exit 2
@@ -52,6 +52,19 @@ cleanup() {
   if (( sdk >= 33 )); then permission revoke POST_NOTIFICATIONS || true; fi
 }
 trap cleanup EXIT
+if [[ ${1:-permissions} == threshold ]]; then
+  (( sdk >= 28 )) || exit 2
+  usage allow
+  if (( sdk >= 33 )); then permission grant POST_NOTIFICATIONS; fi
+  # Guarantee a fresh interactive event without changing the system clock.
+  phone shell input keyevent KEYCODE_SLEEP
+  sleep 2
+  phone shell input keyevent KEYCODE_WAKEUP
+  phone shell input keyevent 82
+  run_case apuThreshold yes limits.LimitThresholdTest
+  phone shell input keyevent KEYCODE_HOME
+  exit 0
+fi
 if [[ ${1:-permissions} == limits ]]; then
   (( sdk >= 28 )) || exit 2
   usage allow

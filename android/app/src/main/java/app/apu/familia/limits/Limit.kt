@@ -67,13 +67,37 @@ internal data class AppLimit(val target: String, val rule: Rule, val enabled: Bo
 
 internal fun List<AppLimit>.needsUsageAccess() = any { it.enabled && it.rule.minutes != null }
 
+// Pausing keeps the selected weekdays reserved so resuming can never create
+// two daily budgets for one app. Overnight breaks belong to their start day.
+internal fun List<AppLimit>.freeDays(target: String, editing: AppLimit? = null): Int {
+    var free = EVERY_DAY
+    for (item in this) {
+        if (item.target == target && item != editing) free = free and item.rule.days.inv()
+    }
+    return free
+}
+
+internal fun List<AppLimit>.updated(previous: AppLimit?, value: AppLimit?): List<AppLimit> {
+    require(previous != null || value != null)
+    val index = previous?.let { indexOf(it).also { i -> check(i >= 0) } }
+    val result = toMutableList()
+    if (index != null) result.removeAt(index)
+    if (value != null) {
+        require(previous == null || previous.target == value.target)
+        require(result.size < MAX_RULES && result.freeDays(value.target) and value.rule.days == value.rule.days)
+        val after = result.indexOfLast { it.target == value.target }
+        result.add(index ?: if (after < 0) result.size else after + 1, value)
+    }
+    return result
+}
+
 // Keep only a date per threshold and selected target during this visible session.
 // Re-entering an app after the warning must not generate a storm of notifications.
 internal class LimitAlerts {
-    private val seen = mutableMapOf<Pair<String, Boolean>, LocalDate>()
+    private val seen = mutableMapOf<Pair<AppLimit, Boolean>, LocalDate>()
     fun check(limit: AppLimit, status: LimitStatus): Boolean {
         if (!limit.enabled) return false
-        fun first(rest: Boolean, day: LocalDate) = seen.put(limit.target to rest, day) != day
+        fun first(rest: Boolean, day: LocalDate) = seen.put(limit to rest, day) != day
         val began = status.restStarted?.let { first(true, it) } == true
         val reached = status.reached && first(false, status.today)
         return began || reached

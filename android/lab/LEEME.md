@@ -74,7 +74,9 @@ permisos. Registra los permisos que pruebes, sin copiar la salida de ADB.
    con el código manual, guarda y verifica que no se ha compartido un informe.
 3. Con permiso de uso, activa los avisos y usa esa aplicación. Compara el
    tiempo con un cronómetro. Debe aparecer un recordatorio y la aplicación
-   debe seguir utilizable. Pausa, reanuda y retira el permiso de uso durante
+   debe seguir utilizable. Añade un horario distinto para el fin de semana
+   y comprueba que importar días ya asignados exige resolver la coincidencia.
+   Pausa, reanuda y retira el permiso de uso durante
    una sesión. Confirma que la sesión termina. Elimina las reglas de prueba.
 
 ## Registro y cierre

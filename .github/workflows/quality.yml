@@ -101,6 +101,7 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm audit
           pnpm lint
+          pnpm exec next typegen
           pnpm exec tsc --noEmit
           pnpm build
       - name: Probar sesiones, suscripciones, informes, propuestas, mapa y zonas en Chromium

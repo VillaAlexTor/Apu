@@ -5,6 +5,35 @@ familias sintéticas, Edge y emuladores de Android 8, 9, 11 y 15. Esta matriz
 distingue las comprobaciones locales de la aceptación en staging exigida
 por los [criterios del MVP](criterios-aceptacion.md).
 
+## Horarios por días de la semana
+
+El 23 de diciembre de 2026, APU Familia 0.4.1 amplió la selección a varias
+reglas por aplicación. Se ejecutaron 35 pruebas JVM, incluidas 15 de reglas,
+avisos, recuento y códigos. La variante de depuración pasó la comprobación
+de firma v2. Se inspeccionaron ambos manifiestos compilados. Android Lint
+registró cero errores, 15 avisos en depuración y 17 en distribución. Incluyen
+versiones de dependencias, uso de extensiones KTX y la declaración de
+visibilidad de aplicaciones que se omite a propósito en distribución.
+
+En Android 11 se guardaron límites distintos de lunes a viernes y para el
+fin de semana. Se importó una propuesta con días ya reservados y se comprobó
+que no se podía guardar hasta corregirlos. Al borrar el segundo horario
+se conservó el primero. La prueba con acceso de uso denegado también pasó.
+Después se aclaró el texto de los días sin presupuesto activo para mostrar
+el límite de esa regla sin contradecir los demás horarios.
+
+El [ensayo de umbral](../android/app/src/androidTest/java/app/apu/familia/limits/LimitThresholdTest.kt)
+se ejecutó en la imagen estándar de Android 11 durante la transición desde
+0.4.0. Se sumó un minuto al valor inicial de Ajustes, se abrió esa aplicación
+y se esperó el aviso de APU. Se verificaron el límite alcanzado con una
+segunda lectura del sistema, la visibilidad privada y la acción de parada
+desde la notificación. No se adelantó el reloj ni se inyectaron eventos.
+
+En el panel, una copia sin `.next` ni `next-env.d.ts` reprodujo la falta del
+tipo `LayoutProps` del primer intento de integración continua. Se comprobó
+en esa copia que `pnpm exec next typegen` seguido de `pnpm exec tsc --noEmit`
+resuelve la comprobación de tipos.
+
 ## Límites y horarios en laboratorio
 
 El 23 de diciembre de 2026 se probó la API 0.12.0 con PostgreSQL 17 y las

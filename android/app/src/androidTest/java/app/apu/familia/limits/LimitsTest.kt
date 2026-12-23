@@ -44,9 +44,16 @@ class LimitsTest {
         }
     }
 
+    // The first reading can add a coverage warning and a progress bar while
+    // scrolling. Recheck the target after layout, also on a slow emulator.
+    private fun reveal(node: SemanticsNodeInteraction): SemanticsNodeInteraction {
+        compose.waitUntil(20_000) { node.performScrollTo().isDisplayed() }
+        return node.assertIsDisplayed()
+    }
+
     private fun press(label: String) {
         waitFor(label)
-        compose.onNodeWithText(label).performScrollTo().assertIsDisplayed().assertIsEnabled()
+        reveal(compose.onNodeWithText(label)).assertIsEnabled()
             .performSemanticsAction(SemanticsActions.OnClick)
     }
 
@@ -127,7 +134,7 @@ class LimitsTest {
             val proposed = AppLimit("com.android.settings", Rule(45, 31, Rest(1320, 360)))
             runBlocking { assertEquals(listOf(proposed), context.limits.read(id)) }
             capture("saved")
-            compose.onNodeWithText("Pausar").performScrollTo().assertIsDisplayed()
+            reveal(compose.onNodeWithText("Pausar"))
             capture("actions")
             press("Pausar")
             waitFor("Regla en pausa.")
@@ -140,12 +147,36 @@ class LimitsTest {
             press("Guardar en este teléfono")
             waitFor("Límite guardado.")
             runBlocking { assertEquals(25, context.limits.read(id).single().rule.minutes) }
+            press("Añadir otro horario")
+            waitFor("Sábado y domingo")
+            compose.onNodeWithText("Lun").assertIsNotEnabled()
+            press("Usar código de horario")
+            compose.onNodeWithText("Código de 9 caracteres").performTextInput("UYR-JK8-Y8U")
+            press("Revisar propuesta")
+            compose.onNodeWithText("Guardar en este teléfono").assertIsNotEnabled()
+            compose.onNodeWithText("Usar los días libres").performScrollTo().assertIsDisplayed()
+            capture("conflict")
+            press("Usar los días libres")
+            compose.onNodeWithText("Minutos al día").performTextReplacement("90")
+            press("Guardar en este teléfono")
+            waitFor("Límite guardado.")
+            runBlocking {
+                val both = context.limits.read(id)
+                assertEquals(listOf(31, 96), both.map { it.rule.days })
+                assertEquals(listOf(25, 90), both.map { it.rule.minutes })
+            }
+            reveal(compose.onAllNodesWithText("Eliminar")[1])
+            capture("weekend")
+            compose.onAllNodesWithText("Eliminar")[1].performSemanticsAction(SemanticsActions.OnClick)
+            compose.onNodeWithText("Eliminar regla").performClick()
+            waitFor("Regla eliminada.")
+            runBlocking { assertEquals(31, context.limits.read(id).single().rule.days) }
             press("Eliminar")
             compose.onNodeWithText("Cancelar").performClick()
             runBlocking { assertEquals(1, context.limits.read(id).size) }
             press("Eliminar")
             compose.onNodeWithText("Eliminar regla").performClick()
-            waitFor("Regla eliminada.")
+            compose.waitUntil(30_000) { compose.onAllNodesWithText("Eliminar").fetchSemanticsNodes().isEmpty() }
             press("Añadir descanso general")
             compose.onNodeWithText("Minutos al día").assertDoesNotExist()
             press("Guardar en este teléfono")
@@ -153,7 +184,7 @@ class LimitsTest {
             // Force the clock into a synthetic rest without changing the system clock.
             val now = LocalTime.now(reportingZone).toSecondOfDay() / 60
             val range = Rest((now + 1430) % 1440, (now + 10) % 1440)
-            runBlocking { context.limits.change(id, "", AppLimit("", Rule(null, EVERY_DAY, range))) }
+            runBlocking { context.limits.change(id, context.limits.read(id).single(), AppLimit("", Rule(null, EVERY_DAY, range))) }
             press("Activar avisos")
             compose.waitUntil(45_000) { notifications.activeNotifications.any { it.id == ALERT_ID } }
             val session = notifications.activeNotifications.single { it.id == SESSION_ID }

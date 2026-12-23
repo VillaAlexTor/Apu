@@ -51,13 +51,13 @@ private fun TimeChoice(label: String, minute: Int, change: (Int) -> Unit) {
 
 @Composable
 internal fun LimitEditor(
-    id: String, app: LocalApp, previous: AppLimit?, busy: Boolean,
+    id: String, app: LocalApp, previous: AppLimit?, availableDays: Int, busy: Boolean,
     save: (AppLimit) -> Unit, cancel: () -> Unit,
 ) {
     val global = app.target.isEmpty()
     val initial = previous?.rule
     var input by remember { mutableStateOf(initial?.minutes?.toString() ?: if (initial == null && !global) "60" else "") }
-    var days by remember { mutableIntStateOf(initial?.days ?: EVERY_DAY) }
+    var days by remember { mutableIntStateOf(initial?.days ?: availableDays) }
     var schedule by remember { mutableStateOf(global || initial?.rest != null) }
     var start by remember { mutableIntStateOf(initial?.rest?.start ?: 1320) }
     var end by remember { mutableIntStateOf(initial?.rest?.end ?: 360) }
@@ -66,7 +66,9 @@ internal fun LimitEditor(
     var imported by remember { mutableStateOf(false) }
     val minutes = goalMinutes(input)
     val badMinutes = input.isNotEmpty() && minutes == null
-    val valid = !badMinutes && days != 0 && (minutes != null || schedule) && (!schedule || start != end)
+    val occupied = EVERY_DAY xor availableDays
+    val conflict = days and occupied
+    val valid = !badMinutes && days != 0 && conflict == 0 && (minutes != null || schedule) && (!schedule || start != end)
     Text(app.name, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
     if (!global) Text(app.target, style = MaterialTheme.typography.bodyMedium)
     Text("Hora de Bolivia. Los minutos se reinician a medianoche.")
@@ -157,12 +159,16 @@ internal fun LimitEditor(
         if (end < start) Text("El descanso termina al día siguiente.")
     }
     Text("Días de aplicación", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+    if (occupied != 0) {
+        Text("Días reservados por otras reglas · ${daysText(occupied)}")
+    }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         DayOfWeek.entries.forEach { day ->
             val bit = dayBit(day)
             val name = weekdays[day.ordinal]
             FilterChip(
                 selected = days and bit != 0, onClick = { days = days xor bit },
+                enabled = (availableDays or conflict) and bit != 0,
                 label = { Text(name.take(3)) },
                 modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = name },
             )
@@ -170,6 +176,13 @@ internal fun LimitEditor(
     }
     Text(if (days == 0) "Selecciona al menos un día." else daysText(days),
         color = if (days == 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+    if (conflict != 0) {
+        Text("Quita los días que coinciden con otra regla · ${daysText(conflict)}",
+            Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
+        TextButton(onClick = { days = availableDays }) { Text("Usar los días libres") }
+    } else if (days == EVERY_DAY) {
+        Text("Desmarca algunos días para poder darles otro horario después.")
+    }
     if (schedule && minutes != null) Text("El aviso de descanso se aplica aunque queden minutos.")
     if (previous?.enabled == false) Text("El límite seguirá en pausa al guardar.")
     Button(

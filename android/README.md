@@ -3,7 +3,7 @@
 La app vincula una instalación de prueba a una familia por código. La persona
 que usa el teléfono comprueba los destinatarios, elige un alias y decide si
 acepta. Puede comprobar el estado o terminar el vínculo desde la misma app.
-La versión 0.4.0 conserva la ubicación opcional y los avisos de zona. En
+La versión 0.4.1 conserva la ubicación opcional y los avisos de zona. En
 depuración permite compartir informes manuales y configurar límites locales.
 La cámara y los mensajes quedan fuera de esta versión.
 
@@ -133,6 +133,8 @@ y el [diagnóstico para teléfonos físicos](../docs/pruebas-ubicacion-android.m
 1. En Android 9 o posterior, abre **Tiempo de uso → Límites y horarios**.
    Elige una aplicación y los minutos diarios o añade un descanso general.
    Selecciona los días de inicio. Las horas se interpretan en Bolivia.
+   Para dar más minutos el fin de semana, guarda la primera regla de lunes
+   a viernes y pulsa **Añadir otro horario**. Sábado y domingo quedan libres.
 2. Para importar una propuesta, pulsa **Usar código de horario**. Introduce
    `UYR-JK8-Y8U` o elige **Consultar propuesta familiar** tras enviarla desde
    el panel. Revisa los días, los minutos y las horas antes de guardarla.
@@ -145,6 +147,14 @@ otra aplicación. La activación del temporizador del sistema es independiente.
 En un emulador desechable con las dos APK instaladas se pueden comprobar
 ambos estados del permiso con `APU_TEST_EMULATOR=1 bash scripts/verify-emulator.sh limits`.
 El escenario `usage` también prueba la consulta firmada de una propuesta.
+
+Para medir un aviso real en un emulador desechable, usa
+`APU_TEST_EMULATOR=1 bash scripts/verify-emulator.sh threshold`. Necesita la
+aplicación de Ajustes de la imagen estándar, pantalla encendida durante al
+menos dos minutos y una instalación vacía. Abre Ajustes y espera el siguiente
+minuto de uso de esa aplicación con el reloj del sistema. Verifica el aviso,
+su privacidad en pantalla bloqueada y la parada de la sesión. No ejecutes
+el caso durante el cambio de fecha de Bolivia.
 
 ## Configuración y privacidad
 

@@ -25,8 +25,8 @@ android {
         applicationId = "app.apu.familia"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.4.0"
+        versionCode = 5
+        versionName = "0.4.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "API_URL", "\"${configuredApi ?: "https://api.example.invalid/api/v1"}/\"")
     }

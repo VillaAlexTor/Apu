@@ -66,8 +66,11 @@ desde el [historial de siete fechas](api/tiempo-de-uso.md).
 
 ## Límites y horarios
 
-`LimitStore` guarda una regla por aplicación y un posible descanso general
-con `AtomicFile` en el directorio privado sin copias. `RuleCode` valida el
+`LimitStore` guarda hasta 32 reglas con `AtomicFile` en el directorio
+privado sin copias. Admite el archivo original con una regla por aplicación.
+El formato 2 admite reglas por días distintos para un mismo destino. Las
+ediciones comprueban la regla previa y la disponibilidad de los días antes
+de sustituir el archivo. `RuleCode` valida el
 código introducido o recibido tras una consulta firmada. `LimitCounter`
 acumula el día actual por paquete seleccionado en memoria. Solo se usa
 con presupuestos activos y permiso de uso. `LimitService` funciona durante

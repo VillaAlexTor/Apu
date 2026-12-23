@@ -34,7 +34,8 @@ class LimitStore @Inject constructor(
         val input = file
         if (!input.baseFile.exists()) return emptyList()
         return DataInputStream(input.openRead()).use { stream ->
-            check(stream.readInt() == 1)
+            val version = stream.readInt()
+            check(version in 1..2)
             if (stream.readUTF() != id) return emptyList()
             val count = stream.readInt()
             check(count in 1..MAX_RULES)
@@ -46,26 +47,28 @@ class LimitStore @Inject constructor(
                 val rest = if (stream.readBoolean()) Rest(stream.readInt(), stream.readInt()) else null
                 AppLimit(target, Rule(minutes, days, rest), enabled)
             }
-            check(items.distinctBy { it.target }.size == items.size && stream.read() == -1)
+            if (version == 1) check(items.distinctBy { it.target }.size == items.size)
+            for ((index, item) in items.withIndex()) {
+                check(items.subList(0, index).freeDays(item.target) and item.rule.days == item.rule.days)
+            }
+            check(stream.read() == -1)
             items
         }
     }
 
-    internal suspend fun change(id: String, target: String, value: AppLimit?) = withContext(Dispatchers.IO) {
+    internal suspend fun change(id: String, previous: AppLimit?, value: AppLimit?) = withContext(Dispatchers.IO) {
         synchronized(lock) {
-            require(value == null || value.target == target)
-            val items = load(id).associateBy { it.target }.toMutableMap()
-            if (value == null) items.remove(target) else items[target] = value
-            check(items.size <= MAX_RULES && installation.id() == id)
+            val items = load(id).updated(previous, value)
+            check(installation.id() == id)
             if (items.isEmpty()) clear(context.noBackupFilesDir) else {
                 val output = file
                 val raw = output.startWrite()
                 try {
                     val stream = DataOutputStream(raw)
-                    stream.writeInt(1)
+                    stream.writeInt(2)
                     stream.writeUTF(id)
                     stream.writeInt(items.size)
-                    for (item in items.values) {
+                    for (item in items) {
                         stream.writeUTF(item.target)
                         stream.writeBoolean(item.enabled)
                         stream.writeInt(item.rule.days)
@@ -80,8 +83,8 @@ class LimitStore @Inject constructor(
                     throw e
                 }
             }
-            check(load(id) == items.values.toList())
-            items.values.toList()
+            check(load(id) == items)
+            items
         }
     }
 

@@ -2,11 +2,23 @@
 
 ## Qué puede decidir cada persona
 
-En APU Familia 0.4.0 de depuración (Android 9 o posterior), abre **Tiempo de
+En APU Familia 0.4.1 de depuración (Android 9 o posterior), abre **Tiempo de
 uso → Límites y horarios**. Elige una aplicación del perfil actual o **Añadir
-descanso general**. Se pueden guardar hasta 32 reglas, una por aplicación
-más un posible descanso general dentro de ese total. Se pueden editar, pausar,
+descanso general**. Se pueden guardar hasta 32 reglas entre todas las
+aplicaciones y los descansos generales. Se pueden editar, pausar,
 reanudar y eliminar sin red. Al editar una regla en pausa se conserva su estado.
+
+Para fijar 45 minutos de lunes a viernes y 90 el fin de semana, guarda
+primero los 45 minutos con sábado y domingo desmarcados. Pulsa **Añadir otro
+horario** en esa misma aplicación. El editor propone los dos días libres.
+Escribe 90 y guarda. Si ya asignaste los siete días, quita días de una regla
+antes de añadir la siguiente. Las reglas en pausa reservan sus días para
+poder reanudarlas sin crear dos límites el mismo día.
+
+Los días se asignan por aplicación. El descanso general tiene su propio
+calendario. Si importas un código que repite días reservados, debes quitar
+la coincidencia antes de poder guardar. **Usar los días libres** selecciona
+todos los días aún disponibles en el editor. Comprueba la selección.
 
 - Un presupuesto admite de 1 a 1440 minutos por día. Vuelve a cero a medianoche
   en `America/La_Paz`. Se compara con el uso estimado desde el inicio del día,

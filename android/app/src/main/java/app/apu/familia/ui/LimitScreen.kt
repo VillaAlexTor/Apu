@@ -27,6 +27,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+private data class EditingLimit(val app: LocalApp, val previous: AppLimit? = null)
+
 @Composable
 internal fun LimitScreen(id: String, back: () -> Unit) {
     val context = LocalContext.current
@@ -36,7 +38,7 @@ internal fun LimitScreen(id: String, back: () -> Unit) {
     var rules by remember(id) { mutableStateOf<List<AppLimit>?>(null) }
     var apps by remember { mutableStateOf<List<LocalApp>?>(null) }
     var selecting by remember { mutableStateOf(false) }
-    var editing by remember { mutableStateOf<LocalApp?>(null) }
+    var editing by remember { mutableStateOf<EditingLimit?>(null) }
     var deleting by remember { mutableStateOf<AppLimit?>(null) }
     var reading by remember { mutableStateOf(Reading(Instant.now())) }
     var resumed by remember { mutableStateOf(true) }
@@ -105,7 +107,7 @@ internal fun LimitScreen(id: String, back: () -> Unit) {
         }
     }
 
-    fun change(target: String, item: AppLimit?, feedback: String) {
+    fun change(previous: AppLimit?, item: AppLimit?, feedback: String) {
         if (busy) return
         busy = true
         error = ""
@@ -113,7 +115,7 @@ internal fun LimitScreen(id: String, back: () -> Unit) {
             try {
                 val wasMonitoring = monitoring
                 if (wasMonitoring) context.stopLimits()
-                rules = store.change(id, target, item)
+                rules = store.change(id, previous, item)
                 reading = Reading(Instant.now())
                 closeStep()
                 message = if (wasMonitoring && rules.orEmpty().any { it.enabled }) "$feedback Vuelve a activar los avisos." else feedback
@@ -154,13 +156,14 @@ internal fun LimitScreen(id: String, back: () -> Unit) {
                 }
                 when {
                     list == null -> if (error.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    editor != null -> LimitEditor(id, editor, list.find { it.target == editor.target }, busy, {
-                        change(it.target, it, "Límite guardado.")
-                    }, ::closeStep)
+                    editor != null -> LimitEditor(
+                        id, editor.app, editor.previous, list.freeDays(editor.app.target, editor.previous), busy,
+                        { change(editor.previous, it, "Límite guardado.") }, ::closeStep,
+                    )
                     selecting -> AppPicker(apps, list) {
                         selecting = false
                         apps = null
-                        editing = it
+                        editing = EditingLimit(it)
                     }
                     else -> {
                         Text("Límites y horarios", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge)
@@ -170,7 +173,7 @@ internal fun LimitScreen(id: String, back: () -> Unit) {
                             Button(onClick = { selecting = true; message = ""; error = "" },
                                 enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Elegir aplicación") }
                             if (list.none { it.target.isEmpty() }) {
-                                OutlinedButton(onClick = { editing = LocalApp("", "Descanso general"); message = "" },
+                                OutlinedButton(onClick = { editing = EditingLimit(LocalApp("", "Descanso general")); message = "" },
                                     enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Añadir descanso general") }
                             }
                         } else Text("Ya tienes $MAX_RULES reglas. Elimina una para añadir otra.")
@@ -179,16 +182,21 @@ internal fun LimitScreen(id: String, back: () -> Unit) {
                             Text("Hoy en Bolivia", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
                             if (reading.partial) Text("Registro parcial. Pueden faltar minutos de uso.")
                             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                            list.forEach { item ->
-                                key(item.target) {
+                            list.forEachIndexed { index, item ->
+                                key(item.target, item.rule.days) {
                                     val label = remember(item.target, resumed) { context.labelFor(item.target) }
-                                    LimitRow(item, label, reading, busy, {
-                                        editing = LocalApp(item.target, label)
+                                    val last = list.getOrNull(index + 1)?.target != item.target
+                                    val canAdd = last && list.size < MAX_RULES && list.freeDays(item.target) != 0
+                                    LimitRow(item, label, reading, busy, canAdd, {
+                                        editing = EditingLimit(LocalApp(item.target, label), item)
                                         message = ""
                                     }, {
-                                        change(item.target, item.copy(enabled = !item.enabled),
+                                        change(item, item.copy(enabled = !item.enabled),
                                             if (item.enabled) "Regla en pausa." else "Regla reanudada.")
-                                    }, { deleting = item })
+                                    }, { deleting = item }, {
+                                        editing = EditingLimit(LocalApp(item.target, label))
+                                        message = ""
+                                    })
                                 }
                             }
                             Text(if (monitoring) "Avisos activos" else "Avisos desactivados", style = MaterialTheme.typography.titleLarge)
@@ -232,10 +240,10 @@ internal fun LimitScreen(id: String, back: () -> Unit) {
         AlertDialog(
             onDismissRequest = { deleting = null },
             title = { Text("¿Eliminar esta regla?") },
-            text = { Text("Se quitarán los límites de ${context.labelFor(item.target)} de este teléfono.") },
+            text = { Text("Se quitará esta regla de ${context.labelFor(item.target)}. Días seleccionados · ${daysText(item.rule.days)}.") },
             confirmButton = { TextButton(onClick = {
                 deleting = null
-                change(item.target, null, "Regla eliminada.")
+                change(item, null, "Regla eliminada.")
             }) { Text("Eliminar regla") } },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancelar") } },
         )
@@ -245,7 +253,7 @@ internal fun LimitScreen(id: String, back: () -> Unit) {
 @Composable
 private fun AppPicker(apps: List<LocalApp>?, list: List<AppLimit>, choose: (LocalApp) -> Unit) {
     Text("Elegir aplicación", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
-    Text("Solo se muestran aplicaciones que puedes abrir desde este perfil.")
+    Text("Elige una aplicación sin reglas. Puedes añadir días desde un límite que ya tengas.")
     var query by remember { mutableStateOf("") }
     OutlinedTextField(query, { query = it.take(80) }, label = { Text("Buscar aplicación") },
         singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -253,15 +261,16 @@ private fun AppPicker(apps: List<LocalApp>?, list: List<AppLimit>, choose: (Loca
         LinearProgressIndicator(Modifier.fillMaxWidth())
         return
     }
-    val matching = apps.filter { it.name.contains(query.trim(), true) || it.target.contains(query.trim(), true) }
-    if (matching.isEmpty()) Text("No se encontraron aplicaciones.")
+    val matches = apps.filter { it.name.contains(query.trim(), true) || it.target.contains(query.trim(), true) }
+    val matching = matches.filter { app -> list.none { it.target == app.target } }
+    if (matching.isEmpty()) Text(if (matches.isEmpty()) "No se encontraron aplicaciones."
+        else "Ya hay reglas para estas aplicaciones. Vuelve a límites para editarlas.")
     var count by remember(query) { mutableIntStateOf(15) }
     matching.take(count).forEach { item ->
         TextButton(onClick = { choose(item) }, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.fillMaxWidth()) {
                 Text(item.name, style = MaterialTheme.typography.titleMedium)
                 Text(item.target, style = MaterialTheme.typography.bodyMedium)
-                if (list.any { it.target == item.target }) Text("Editar límite")
             }
         }
     }
@@ -270,8 +279,8 @@ private fun AppPicker(apps: List<LocalApp>?, list: List<AppLimit>, choose: (Loca
 
 @Composable
 private fun LimitRow(
-    item: AppLimit, name: String, reading: Reading, busy: Boolean,
-    edit: () -> Unit, toggle: () -> Unit, remove: () -> Unit,
+    item: AppLimit, name: String, reading: Reading, busy: Boolean, canAdd: Boolean,
+    edit: () -> Unit, toggle: () -> Unit, remove: () -> Unit, add: () -> Unit,
 ) {
     val used = reading.minutes[item.target]
     val status = item.rule.status(reading.time, used)
@@ -281,7 +290,7 @@ private fun LimitRow(
         item.rule.minutes?.let { minutes ->
             Text(when {
                 !item.enabled -> "Límite de ${duration(minutes)}"
-                status.budget == null -> "Hoy no hay límite de minutos."
+                status.budget == null -> "Límite de ${duration(minutes)} · Esta regla no se aplica hoy."
                 used == null -> "Límite de ${duration(minutes)} · Uso sin verificar"
                 status.reached -> "${duration(used)} de ${duration(minutes)} · Límite alcanzado"
                 else -> "${duration(used)} de ${duration(minutes)} · Quedan ${duration(minutes - used)}"
@@ -304,6 +313,7 @@ private fun LimitRow(
             TextButton(onClick = edit, enabled = !busy) { Text("Editar") }
             TextButton(onClick = toggle, enabled = !busy) { Text(if (item.enabled) "Pausar" else "Reanudar") }
             TextButton(onClick = remove, enabled = !busy) { Text("Eliminar", color = MaterialTheme.colorScheme.error) }
+            if (canAdd) TextButton(onClick = add, enabled = !busy) { Text("Añadir otro horario") }
         }
         HorizontalDivider()
     }

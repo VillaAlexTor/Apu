@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">APU Familia</string>
+    <color name="icon_background">#203B35</color>
+    <style name="Theme.Apu" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowBackground">#F8F4E9</item>
+    </style>
+</resources>

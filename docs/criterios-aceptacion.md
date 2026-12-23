@@ -3,6 +3,9 @@
 El MVP se considera aceptado cuando todos los criterios siguientes pasan en
 staging con datos sintéticos y pruebas automatizadas.
 
+La [matriz de evidencia](evidencia-mvp.md) enlaza las pruebas de cada
+función y señala los criterios pendientes.
+
 ## Identidad y aislamiento
 
 - Un usuario puede iniciar sesión, renovar y cerrar sesiones.
@@ -25,6 +28,17 @@ staging con datos sintéticos y pruebas automatizadas.
 - Reintentar un lote no duplica datos.
 - El panel muestra historial paginado, estado de sincronización y errores.
 - La retención purga datos vencidos y registra el resultado sin coordenadas.
+
+## Límites y horarios en el laboratorio
+
+- Una regla solo se guarda con confirmación en el teléfono.
+- Un descanso sin presupuesto funciona con el acceso de uso denegado.
+- El descanso nocturno respeta el día de inicio y termina a la hora elegida.
+- Los avisos son visibles y se pueden detener desde la notificación.
+- La API no entrega propuestas vencidas ni acepta reemplazos con una revisión obsoleta.
+- Consultar una propuesta no comparte la lista de aplicaciones ni un informe.
+
+Consulta las [pruebas de aceptación y su alcance](evidencia-mvp.md).
 
 ## Operación
 

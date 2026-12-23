@@ -1,0 +1,56 @@
+# Accept only read operations used by the preflight. All output is synthetic.
+$command = $args -join ' '
+if (-not $command.StartsWith('-P 15062 ')) { throw 'Unexpected ADB port' }
+$command = $command.Substring(9)
+$state = $env:APU_MOCK_CONNECTION
+if ($command -eq 'devices -l') {
+    'List of devices attached'
+    switch ($state) {
+        'empty' { }
+        'emulated' { 'emulator-5554 device transport_id:1' }
+        'denied' { 'private-id unauthorized transport_id:1' }
+        'offline' { 'private-id offline transport_id:1' }
+        'multiple' { 'private-id device transport_id:1'; 'private-id-2 device transport_id:2' }
+        default { 'private-id device product:test model:demo transport_id:1' }
+    }
+    exit 0
+}
+if ($command -eq '-d get-serialno') {
+    if ($state -eq 'wireless') { exit 1 }
+    if ($state -eq 'swapped') { 'private-id-2' } else { 'private-id' }
+    exit 0
+}
+if ($state -eq 'no-inspect') { throw 'Unexpected device read' }
+if (-not $command.StartsWith('-t 1 shell ')) { throw 'Transport not pinned' }
+$command = $command.Substring(11)
+switch ($command) {
+    'getprop ro.kernel.qemu' { if ($state -eq 'qemu') { '1' } }
+    'getprop ro.boot.qemu' { '0' }
+    'getprop ro.build.version.sdk' { if ($state -eq 'old') { '26' } else { '35' } }
+    'pm path --user 10 app.apu.familia.debug' {
+        if ($state -eq 'missing') { exit 1 }
+        if ($state -eq 'other-app') { 'package:/data/app/private-id/other-app/base.apk'; exit 0 }
+        if ($state -eq 'invalid-path') { 'package:/data/app/../app.apu.familia.debug-1/base.apk'; exit 0 }
+        'package:/data/app/~~a-b==/app.apu.familia.debug-0+/base.apk'
+    }
+    'sha256sum /data/app/~~a-b==/app.apu.familia.debug-0+/base.apk' {
+        if ($state -eq 'unreadable') { exit 1 }
+        $digest = if ($state -eq 'different') { '0' * 64 } else { (Get-FileHash -LiteralPath $PSCommandPath).Hash }
+        "$digest  /data/app/private-id"
+    }
+    'dumpsys package app.apu.familia.debug' {
+        '    versionName=0.3.0'
+        '    User 0: installed=true'
+        '      android.permission.ACCESS_FINE_LOCATION: granted=true'
+        if ($state -eq 'other-profile') { '    User 10: installed=false' } else { '    User 10: installed=true' }
+        '      android.permission.ACCESS_COARSE_LOCATION: granted=true, flags=[]'
+        '      android.permission.ACCESS_FINE_LOCATION: granted=false'
+        '      android.permission.POST_NOTIFICATIONS: granted=true'
+    }
+    'am get-current-user' { if ($state -eq 'unknown-profile') { exit 1 }; '10' }
+    'cmd appops get --user 10 app.apu.familia.debug GET_USAGE_STATS' {
+        if ($state -eq 'usage-off') { 'GET_USAGE_STATS: ignore' } else { 'GET_USAGE_STATS: allow; time=private-id' }
+    }
+    default { throw 'Unexpected ADB command' }
+}
+exit 0

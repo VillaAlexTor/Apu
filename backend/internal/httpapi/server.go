@@ -15,11 +15,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/VillaAlexTor/Apu/backend/internal/device"
 	"github.com/VillaAlexTor/Apu/backend/internal/identity"
 	"github.com/VillaAlexTor/Apu/backend/internal/mfa"
 	"github.com/VillaAlexTor/Apu/backend/internal/password"
 	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
 )
 
 const maxRequestBody = 1 << 20
@@ -33,6 +33,8 @@ type identityStore interface {
 }
 
 type Config struct {
+	Reports                 *device.Reports
+	Locations               *device.Locations
 	AllowedOrigin           string
 	CookieSecure            bool
 	SessionTTL              time.Duration
@@ -42,8 +44,16 @@ type Config struct {
 	ExposeDevelopmentTokens bool
 }
 
+const Version = "0.12.0"
+
 type Server struct {
+	live              changes
 	store             identityStore
+	families          familyStore
+	subscriptions     subscriptionStore
+	devices           deviceStore
+	pairingLimiter    *loginLimiter
+	deviceLimiter     *loginLimiter
 	platform          platformStore
 	security          securityStore
 	logger            *slog.Logger
@@ -59,7 +69,7 @@ type contextKey string
 
 const sessionContextKey contextKey = "session"
 
-func New(store identityStore, logger *slog.Logger, config Config) (*Server, error) {
+func New(store identityStore, families familyStore, subscriptions subscriptionStore, devices deviceStore, logger *slog.Logger, config Config) (*Server, error) {
 	dummyHash, err := password.Hash("invalid-account-password")
 	if err != nil {
 		return nil, err
@@ -77,9 +87,14 @@ func New(store identityStore, logger *slog.Logger, config Config) (*Server, erro
 	}
 	return &Server{
 		store:             store,
+		families:          families,
+		subscriptions:     subscriptions,
+		devices:           devices,
+		pairingLimiter:    newLoginLimiter(12, 5*time.Minute),
+		deviceLimiter:     newLoginLimiter(120, 5*time.Minute),
 		platform:          platformStoreFrom(store),
 		security:          securityStoreFrom(store),
-		logger:            logger,
+		logger:            logger.With("service", "apu-api", "version", Version),
 		config:            config,
 		limiter:           newLoginLimiter(8, 15*time.Minute),
 		resetLimiter:      newLoginLimiter(5, 15*time.Minute),
@@ -91,10 +106,14 @@ func New(store identityStore, logger *slog.Logger, config Config) (*Server, erro
 
 func (server *Server) Handler(healthHandler, readinessHandler http.HandlerFunc) http.Handler {
 	router := chi.NewRouter()
-	router.Use(middleware.RequestID)
-	router.Use(middleware.Recoverer)
-	router.Use(server.cors)
 	router.Use(server.requestLogger)
+	router.Use(server.cors)
+	router.NotFound(func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusNotFound, "not_found", "El recurso solicitado no existe.")
+	})
+	router.MethodNotAllowed(func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "La operación solicitada no está disponible.")
+	})
 
 	router.Get("/healthz", healthHandler)
 	router.Get("/readyz", readinessHandler)
@@ -102,7 +121,7 @@ func (server *Server) Handler(healthHandler, readinessHandler http.HandlerFunc) 
 		writeJSON(writer, http.StatusOK, map[string]string{
 			"service": "apu-api",
 			"status":  "ready",
-			"version": "0.4.0",
+			"version": Version,
 		})
 	})
 	router.Route("/api/v1/auth", func(router chi.Router) {
@@ -116,6 +135,7 @@ func (server *Server) Handler(healthHandler, readinessHandler http.HandlerFunc) 
 		router.Group(func(router chi.Router) {
 			router.Use(server.authenticate)
 			router.Get("/me", server.me)
+			router.With(server.requireCSRF).Post("/session/renew", server.renewSession)
 			router.With(server.requireCSRF).Post("/logout", server.logout)
 			router.With(server.requireCSRF).Post("/password/change", server.changePassword)
 		})
@@ -129,11 +149,35 @@ func (server *Server) Handler(healthHandler, readinessHandler http.HandlerFunc) 
 		router.With(server.requireCSRF).Patch("/tenants/{tenantID}/status", server.setTenantStatus)
 		router.Get("/users", server.platformUsers)
 		router.With(server.requireCSRF).Post("/invitations", server.createInvitation)
+		router.With(server.requireCSRF).Post("/invitations/{invitationID}/revoke", server.revokeInvitation)
 		router.With(server.requireCSRF).Patch("/users/{userID}/status", server.setUserStatus)
 		router.With(server.requireCSRF).Post("/users/{userID}/sessions/revoke", server.revokeUserSessions)
 		router.With(server.requireCSRF).Patch("/tenants/{tenantID}/users/{userID}", server.setMembershipRole)
 		router.Get("/audit", server.platformAudit)
+		const plan = "/tenants/{tenantID}/subscription"
+		router.Get(plan, server.subscriptionHandler(true, server.getSubscription))
+		router.With(server.requireCSRF).Patch(plan, server.subscriptionHandler(true, server.manageSubscription))
+		router.With(server.requireCSRF).Post(plan+"/simulate", server.subscriptionHandler(true, server.simulatePayment))
 	})
+	router.Route("/api/v1/tenants/{tenantID}", func(router chi.Router) {
+		router.Use(server.authenticate)
+		server.familyRoutes(router)
+		server.deviceRoutes(router)
+		server.locationRoutes(router)
+
+		router.Get("/subscription", server.subscriptionHandler(false, server.getSubscription))
+		router.With(server.requireCSRF).Post("/subscription/cancel", server.subscriptionHandler(false, server.cancelSubscription))
+	})
+	router.Post("/api/v1/pairing/preview", server.installation("preview"))
+	router.Post("/api/v1/pairing/confirm", server.installation("confirm"))
+	router.Post("/api/v1/devices/{deviceID}/status", server.installation("status"))
+	router.Post("/api/v1/devices/{deviceID}/disconnect", server.installation("disconnect"))
+	router.Post("/api/v1/devices/{deviceID}/location-consents/{consentID}/grant", server.phoneLocation("grant"))
+	router.Post("/api/v1/devices/{deviceID}/location-consents/{consentID}/withdraw", server.phoneLocation("withdraw"))
+	router.Post("/api/v1/devices/{deviceID}/locations", server.phoneLocation("upload"))
+	router.Post("/api/v1/devices/{deviceID}/usage", server.phoneUsage(false))
+	router.Post("/api/v1/devices/{deviceID}/usage/erase", server.phoneUsage(true))
+	router.Post("/api/v1/devices/{deviceID}/usage/proposal", server.reviewProposal)
 	return router
 }
 
@@ -200,21 +244,26 @@ func (server *Server) login(writer http.ResponseWriter, request *http.Request) {
 			server.internalError(writer, request, secretErr)
 			return
 		}
-		if err := server.security.CreateAuthChallenge(request.Context(), user.ID, purpose, challengeHash, server.now().UTC().Add(5*time.Minute)); err != nil {
+		if err := server.security.CreateAuthChallenge(request.Context(), user, purpose, challengeHash, server.now().UTC().Add(5*time.Minute)); err != nil {
+			if errors.Is(err, identity.ErrNotFound) {
+				server.invalidCredentials(writer)
+				return
+			}
 			server.internalError(writer, request, err)
 			return
 		}
 		writeJSON(writer, http.StatusAccepted, map[string]any{"mfaRequired": true, "mode": mode, "challenge": challenge})
 		return
 	}
-	server.createSessionResponse(writer, request, user, memberships, false, nil)
+	server.createSessionResponse(writer, request, user, memberships, nil, nil)
 }
 
 func (server *Server) me(writer http.ResponseWriter, request *http.Request) {
 	session := sessionFromContext(request.Context())
 	writeJSON(writer, http.StatusOK, map[string]any{
-		"user":     session.PublicUser(),
-		"redirect": identity.Destination(session.User, session.Memberships),
+		"expiresAt": session.ExpiresAt.UTC(),
+		"user":      session.PublicUser(),
+		"redirect":  identity.Destination(session.User, session.Memberships),
 	})
 }
 
@@ -241,7 +290,8 @@ func (server *Server) authenticate(next http.Handler) http.Handler {
 				server.internalError(writer, request, err)
 				return
 			}
-			server.clearAuthCookies(writer)
+			// A stale in-flight response must not overwrite cookies issued
+			// by a successful renewal in this or another tab.
 			writeError(writer, http.StatusUnauthorized, "unauthorized", "La sesión no es válida o ha expirado.")
 			return
 		}
@@ -278,8 +328,9 @@ func (server *Server) cors(next http.Handler) http.Handler {
 		if origin == server.config.AllowedOrigin {
 			writer.Header().Set("Access-Control-Allow-Origin", origin)
 			writer.Header().Set("Access-Control-Allow-Credentials", "true")
-			writer.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-CSRF-Token")
-			writer.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, OPTIONS")
+			writer.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-CSRF-Token, Idempotency-Key, X-Request-ID")
+			writer.Header().Set("Access-Control-Expose-Headers", requestIDHeader)
+			writer.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE, OPTIONS")
 			writer.Header().Add("Vary", "Origin")
 		}
 		if request.Method == http.MethodOptions {
@@ -290,21 +341,8 @@ func (server *Server) cors(next http.Handler) http.Handler {
 	})
 }
 
-func (server *Server) requestLogger(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		startedAt := time.Now()
-		next.ServeHTTP(writer, request)
-		server.logger.Info("http request",
-			"request_id", middleware.GetReqID(request.Context()),
-			"method", request.Method,
-			"path", request.URL.Path,
-			"duration_ms", time.Since(startedAt).Milliseconds(),
-		)
-	})
-}
-
 func (server *Server) setAuthCookies(writer http.ResponseWriter, sessionToken, csrfToken string, expiresAt time.Time) {
-	http.SetCookie(writer, &http.Cookie{
+	http.SetCookie(writer, &http.Cookie{ // #nosec G124 -- Secure is mandatory in production. Local HTTP uses a different cookie name.
 		Name:     server.sessionCookieName(),
 		Value:    sessionToken,
 		Path:     "/",
@@ -313,7 +351,7 @@ func (server *Server) setAuthCookies(writer http.ResponseWriter, sessionToken, c
 		Secure:   server.config.CookieSecure,
 		SameSite: http.SameSiteLaxMode,
 	})
-	http.SetCookie(writer, &http.Cookie{
+	http.SetCookie(writer, &http.Cookie{ // #nosec G124 -- Browser reads this token for the CSRF header. Production requires Secure.
 		Name:     server.csrfCookieName(),
 		Value:    csrfToken,
 		Path:     "/",
@@ -326,7 +364,7 @@ func (server *Server) setAuthCookies(writer http.ResponseWriter, sessionToken, c
 
 func (server *Server) clearAuthCookies(writer http.ResponseWriter) {
 	for _, cookieName := range []string{server.sessionCookieName(), server.csrfCookieName()} {
-		http.SetCookie(writer, &http.Cookie{
+		http.SetCookie(writer, &http.Cookie{ // #nosec G124 -- Expire both cookies with the original name and transport policy.
 			Name:     cookieName,
 			Value:    "",
 			Path:     "/",
@@ -358,7 +396,7 @@ func (server *Server) invalidCredentials(writer http.ResponseWriter) {
 }
 
 func (server *Server) internalError(writer http.ResponseWriter, request *http.Request, err error) {
-	server.logger.Error("request failed", "error", err, "request_id", middleware.GetReqID(request.Context()))
+	server.logger.Error("request failed", "error_type", fmt.Sprintf("%T", err), "request_id", request.Header.Get(requestIDHeader))
 	writeError(writer, http.StatusInternalServerError, "internal_error", "No pudimos completar la solicitud.")
 }
 
@@ -380,13 +418,13 @@ func writeJSON(writer http.ResponseWriter, status int, body any) {
 	writer.Header().Set("Cache-Control", "no-store")
 	writer.WriteHeader(status)
 	if err := json.NewEncoder(writer).Encode(body); err != nil {
-		slog.Error("encode response", "error", err)
+		slog.Error("encode response", "error_type", fmt.Sprintf("%T", err), "request_id", writer.Header().Get(requestIDHeader))
 	}
 }
 
 func writeError(writer http.ResponseWriter, status int, code, message string) {
 	writeJSON(writer, status, map[string]any{
-		"error": map[string]string{"code": code, "message": message},
+		"error": map[string]string{"code": code, "message": message, "request_id": writer.Header().Get(requestIDHeader)},
 	})
 }
 

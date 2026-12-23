@@ -27,14 +27,23 @@ type TenantRecord struct {
 }
 
 type PlatformUser struct {
-	ID             string       `json:"id"`
-	Email          string       `json:"email"`
-	DisplayName    string       `json:"displayName"`
-	Status         string       `json:"status"`
-	PlatformRole   *string      `json:"platformRole,omitempty"`
-	Memberships    []Membership `json:"memberships"`
-	ActiveSessions int          `json:"activeSessions"`
-	CreatedAt      time.Time    `json:"createdAt"`
+	ID                string             `json:"id"`
+	Email             string             `json:"email"`
+	DisplayName       string             `json:"displayName"`
+	Status            string             `json:"status"`
+	PlatformRole      *string            `json:"platformRole,omitempty"`
+	Memberships       []Membership       `json:"memberships"`
+	PendingInvitation *PendingInvitation `json:"pendingInvitation,omitempty"`
+	ActiveSessions    int                `json:"activeSessions"`
+	CreatedAt         time.Time          `json:"createdAt"`
+}
+
+type PendingInvitation struct {
+	ID         string    `json:"id"`
+	TenantID   string    `json:"tenantId"`
+	TenantName string    `json:"tenantName"`
+	Role       string    `json:"role"`
+	ExpiresAt  time.Time `json:"expiresAt"`
 }
 
 type AuditEvent struct {

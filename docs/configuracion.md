@@ -24,7 +24,9 @@ independientes. Nunca se reutilizan secretos entre entornos.
 
 | Variable | Componente | Obligatoria | Descripción |
 |---|---|---:|---|
-| `APU_ENV` | API | sí | `local`, `ci`, `staging` o `production` |
+| `APU_ENV` | API | sí | `local`, `test`, `ci`, `staging` o `production` |
+| `APU_BILLING_SIMULATOR` | API | opcional | `true` solo en local o test, desactivado por defecto salvo Compose local |
+| `APU_SUBSCRIPTION_GRACE` | API | opcional | gracia tras un fallo de pago de 0 a 720 horas, por defecto `72h` |
 | `APU_HTTP_ADDR` | API | sí | dirección y puerto de escucha |
 | `APU_DATABASE_URL` | API | sí | conexión PostgreSQL |
 | `APU_ALLOWED_ORIGIN` | API | sí | origen exacto autorizado para el dashboard |
@@ -37,13 +39,19 @@ independientes. Nunca se reutilizan secretos entre entornos.
 | `APU_SMTP_USERNAME` | API | según proveedor | usuario SMTP |
 | `APU_SMTP_PASSWORD` | API | según proveedor | contraseña SMTP; siempre desde gestor de secretos |
 | `APU_SMTP_FROM` | API | producción | remitente válido de recuperación |
-| `APU_FIELD_ENCRYPTION_KEY` | API | producción | clave de cifrado de campos |
+| `APU_FIELD_ENCRYPTION_KEY` | API | ubicación e informes de uso en laboratorio | 32 bytes aleatorios en Base64 sin relleno, distintos de MFA |
 | `APU_FCM_CREDENTIALS` | API | producción | referencia al secreto FCM |
 | `NEXT_PUBLIC_API_BASE_URL` | dashboard | sí | URL pública de la API |
 | `APU_INTERNAL_API_URL` | dashboard SSR | sí | URL interna de la API accesible desde el servidor Next.js |
-| `APU_ANDROID_API_BASE_URL` | Android | sí | URL de la API para la aplicación |
+| `APU_ANDROID_API_BASE_URL` | Android | para distribución | URL HTTPS terminada en `/api/v1` al compilar. En depuración se usa `http://127.0.0.1:8081/api/v1` por defecto |
 
-Los nombres son el contrato inicial; cada aplicación debe incluir un
+En staging y producción se exige HTTPS en los orígenes, cookies seguras,
+SMTP con remitente válido y una clave MFA distinta de la local. Solo local
+y test admiten exponer tokens de recuperación. FCM queda pendiente. Sin clave
+de campos se puede retirar una autorización existente. Para activar el mapa,
+sigue la [guía de ubicación y custodia de la clave](api/ubicacion.md).
+
+Los nombres son el contrato inicial. Cada aplicación debe incluir un
 `.env.example` sin valores reales y documentar variables adicionales junto con
 su tipo, valor permitido y responsable.
 

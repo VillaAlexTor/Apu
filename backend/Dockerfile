@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 
-FROM golang:1.26.11-alpine3.24 AS build
+FROM golang:1.26.12-alpine3.24 AS build
 
 WORKDIR /src
 
@@ -22,6 +22,12 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
     -o /out/apu-admin \
     ./cmd/apu-admin
 
+RUN CGO_ENABLED=0 GOOS=linux go build \
+    -trimpath \
+    -ldflags="-s -w" \
+    -o /out/apu-maintenance \
+    ./cmd/apu-maintenance
+
 FROM alpine:3.24 AS runtime
 
 RUN apk add --no-cache ca-certificates tzdata \
@@ -30,6 +36,7 @@ RUN apk add --no-cache ca-certificates tzdata \
 
 COPY --from=build /out/apu-api /usr/local/bin/apu-api
 COPY --from=build /out/apu-admin /usr/local/bin/apu-admin
+COPY --from=build /out/apu-maintenance /usr/local/bin/apu-maintenance
 
 USER apu
 EXPOSE 8080

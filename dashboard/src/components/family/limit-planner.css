@@ -1,0 +1,61 @@
+.limit-planner .limit-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1.4rem;
+  align-items: start;
+}
+.limit-settings, .limit-preview { display: grid; gap: .8rem; min-width: 0; }
+.limit-planner .admin-field { display: grid; gap: .45rem; font-size: .9rem; font-weight: 600; min-width: 0; }
+.limit-delivery { border-block: 1px solid var(--admin-rule); padding-block: 1rem; display: grid; gap: .75rem; min-width: 0; }
+.limit-delivery select { width: min(100%, 23rem); min-height: 2.85rem; background: var(--paper-soft); font: inherit; padding: .55rem; color: var(--ink); border: 1px solid currentColor; }
+.limit-actions { display: flex; flex-wrap: wrap; gap: .7rem; }
+.limit-actions .admin-button:first-child:enabled { background: var(--ink); color: var(--paper-soft); }
+.client-admin .limit-delivery [role=alert] { color: var(--error); }
+.limit-check { display: flex; align-items: center; gap: .65rem; font-weight: 650; min-height: 2.75rem; cursor: pointer; }
+.client-admin .limit-check input[type=checkbox] {
+  appearance: auto;
+  width: 1.25rem;
+  height: 1.25rem;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  accent-color: var(--ink);
+  flex-shrink: 0;
+}
+.limit-times { display: grid; gap: .8rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); }
+.limit-planner .admin-field input { width: 100%; min-width: 0; min-height: 2.85rem; border: 1px solid var(--ink); background: var(--paper-soft); color: var(--ink-deep); padding: .55rem .7rem; font-weight: 450; font-size: 1rem; }
+.limit-planner fieldset { min-width: 0; border: 0; padding: 0; margin: .4rem 0 0; }
+.limit-planner legend { font-size: .95rem; font-weight: 650; margin-bottom: .65rem; }
+.limit-weekdays { display: grid; grid-template-columns: repeat(7, minmax(0,1fr)); gap: .2rem; }
+.limit-weekdays button {
+  background: transparent;
+  border: 1px solid var(--admin-rule);
+  min-height: 2.75rem;
+  padding: .25rem 0;
+  color: var(--ink);
+  font-weight: 600;
+  font-size: .82rem;
+}
+.limit-weekdays button[aria-pressed=true] { background: var(--ink); color: var(--paper-soft); border-color: var(--ink); }
+.limit-weekdays button:hover { outline: 1px solid var(--ink); outline-offset: 1px; }
+.limit-presets { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: .7rem; }
+.limit-presets button { background: transparent; color: var(--ink); border: 0; padding: 0; min-height: 2.75rem; font-size: .85rem; text-decoration: underline; text-underline-offset: .2rem; }
+.limit-presets button:hover { text-decoration-thickness: 2px; }
+.limit-preview { background: var(--paper-soft); border: 1px solid var(--line); padding: 1rem; }
+.client-admin .limit-preview [role=alert] { color: var(--error); }
+.limit-preview figure { margin: 0; font-size: .875rem; line-height: 1.45; }
+.limit-chart { margin-top: .6rem; font-variant-numeric: tabular-nums; }
+.limit-chart > div { display: grid; grid-template-columns: 2.5rem minmax(0, 1fr); align-items: center; font-size: .8rem; line-height: 1.55; }
+.limit-chart > div > div:not(.limit-axis) { position: relative; height: .55rem; background: var(--paper); }
+.limit-chart i { position: absolute; height: 100%; background: var(--river-blue); }
+.limit-axis { display: flex; justify-content: space-between; color: var(--admin-muted); font-size: .78rem; }
+.limit-code { display: grid; gap: .6rem; justify-items: start; padding-top: .9rem; border-top: 1px solid var(--admin-rule); }
+.limit-code output { user-select: all; font: 700 1.7rem/1.15 var(--condensed); letter-spacing: .035em; }
+.limit-code [role=status]:empty { display: none; }
+@container (max-width: 39rem) {
+  .limit-planner .limit-layout { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+}
+@container (max-width: 22rem) {
+  .limit-weekdays { grid-template-columns: repeat(4, minmax(0,1fr)); }
+  .limit-presets { justify-content: flex-start; }
+}

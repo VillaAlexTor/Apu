@@ -1,0 +1,56 @@
+.device-list {
+  padding: 1.35rem 1.65rem;
+  border-top: 1px solid var(--line);
+  background: rgba(68,125,136,.055);
+  container-type: inline-size;
+}
+.device-title, .device-list > ul > li, .device-title h3 {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: .75rem;
+}
+.device-list .device-title h3 { margin: 0; font-size: 1.1rem; font-weight: 650; }
+.device-title h3 svg { width: 1.3rem; height: 1.3rem; }
+.client-admin .device-list > p, .device-list > ul > li p, .device-list .pairing-box p {
+  color: var(--admin-muted);
+  line-height: 1.5;
+  font-size: .9rem;
+  margin: .75rem 0 0;
+}
+.client-admin .device-list > [role=alert] { color: var(--error); }
+.device-retry { min-height: 2.75rem; padding: .45rem; color: inherit; text-decoration: underline; background: none; border: 0; }
+.client-admin .device-list ul { list-style: none; margin: 1rem 0 0; padding: 0; }
+.device-list > ul > li { padding: 1rem 0; border-top: 1px solid var(--admin-rule); }
+.device-list > ul > li:last-child { padding-bottom: 0; }
+.device-list > ul > li p { margin-top: .35rem; }
+.device-list > ul > li .admin-button { color: var(--error); border-color: currentColor; }
+.pairing-box {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 1.3rem;
+  margin-top: 1rem;
+  background: var(--paper-soft);
+  border: 1px solid var(--line);
+  padding: 1.25rem;
+}
+.client-admin .pairing-box svg { display: block; width: 9.75rem; height: 9.75rem; max-width: 100%; }
+.device-list .pairing-box p:first-child { margin-top: 0; }
+.pairing-box time { font-weight: 650; color: var(--ink-deep); font-variant-numeric: tabular-nums; }
+.pairing-value {
+  display: block;
+  margin-top: .65rem;
+  color: var(--ink-deep);
+  font: 600 clamp(1.25rem, 4.2cqw, 1.8rem)/1.2 var(--condensed);
+  letter-spacing: .035em;
+  user-select: all;
+}
+@container (max-width: 31rem) {
+  .pairing-box { grid-template-columns: minmax(0, 1fr); justify-items: center; padding: .85rem; gap: .9rem; }
+  .device-title, .device-list > ul > li { align-items: stretch; flex-direction: column; }
+  .device-list .device-title h3 { justify-content: flex-start; }
+}
+@media (max-width: 960px) {
+  .device-list { padding: 1.25rem; }
+}

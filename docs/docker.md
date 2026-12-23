@@ -6,9 +6,10 @@ deben reutilizarse en producción.
 
 ## Estado actual
 
-- **Dashboard:** login conectado a la API Go.
-- **Backend:** sesiones humanas, Argon2id, recuperación, MFA TOTP, autorización y auditoría.
-- **PostgreSQL:** migraciones automáticas para identidad, tenants y sesiones.
+- El panel incluye acceso, seguridad, plataforma, administración y vista del tutor.
+- La API Go gestiona identidad, MFA TOTP, organizaciones, familias, suscripciones,
+  emparejamiento de dispositivos y auditoría.
+- PostgreSQL aplica las migraciones al arrancar la API.
 - **Android:** aún no existe una aplicación compilable y no forma parte de
   `compose.yaml`.
 
@@ -26,7 +27,9 @@ docker compose version
 
 ## Configuración opcional
 
-Compose incluye valores locales seguros por defecto. Para cambiar puertos o
+Compose publica los tres puertos en `127.0.0.1`. Las credenciales de ejemplo,
+los enlaces de activación y el simulador se reservan para desarrollo en el equipo local.
+Para cambiar puertos o
 credenciales de desarrollo, copia `.env.example` como `.env` en la raíz:
 
 ```powershell
@@ -136,6 +139,20 @@ responderá con el destino autorizado `/platform`. Desde ese dashboard puedes cr
 primera organización, invitar a su propietario y copiar el enlace de activación
 de un solo uso.
 
+### Probar planes sin cobrar
+
+1. En `/platform`, abre **Planes** y selecciona la organización de prueba.
+   Verás el periodo Familiar de 14 días, los límites y el uso actual.
+2. Cambia el plan o utiliza **Simular pago**. Confirma con tu contraseña.
+   El resultado afecta al acceso de esa organización. Usa datos de prueba.
+3. Con el propietario, consulta **Ver plan** en `/admin` y prueba la
+   cancelación al final del periodo. El tutor usa `/familia`.
+
+El simulador usa importes ficticios y no envía datos a proveedores de pago.
+Puedes deshabilitarlo con `APU_BILLING_SIMULATOR=false`. La gracia de lectura
+tras un fallo se configura con `APU_SUBSCRIPTION_GRACE` (por defecto `72h`).
+Tras modificar estas variables, ejecuta `docker compose up -d backend`.
+
 Servicios disponibles:
 
 | Servicio | Dirección | Propósito |
@@ -226,3 +243,75 @@ recuperación. En producción configura `APU_SMTP_ADDRESS`, `APU_SMTP_FROM` y la
 credenciales del proveedor; la API exige STARTTLS y rechaza
 `APU_EXPOSE_DEVELOPMENT_TOKENS=true`. Genera una clave independiente de 32 bytes
 para `APU_MFA_ENCRYPTION_KEY` y almacénala en el gestor de secretos.
+
+## Limpieza de credenciales vencidas
+
+La imagen del backend incluye `apu-maintenance`. Con las migraciones ya
+aplicadas y el servicio en ejecución, consulta primero las cantidades.
+
+```bash
+docker compose exec -T backend apu-maintenance --batch-size=500
+```
+
+Para aplicar la eliminación en la base seleccionada, ejecuta el comando con
+`--apply` solo después de revisar el entorno y los recuentos.
+
+```bash
+docker compose exec -T backend apu-maintenance --batch-size=500 --apply
+```
+
+El límite es por categoría y admite de 1 a 1000 filas. El valor predeterminado
+es 500. Por defecto procesa un lote y termina. Si se alcanza el límite, vuelve
+a consultar los recuentos y continúa con el siguiente lote cuando corresponda.
+Las sesiones, los desafíos de segundo factor, los enlaces de recuperación,
+los códigos de vinculación y los identificadores de solicitudes firmadas solo
+son elegibles si vencieron hace más de una hora. Las cuentas, claves de MFA,
+códigos de recuperación, invitaciones, dispositivos, pagos y auditoría se
+conservan. El comando no ejecuta migraciones.
+
+Desde la migración 00009 también se procesan las muestras de ubicación.
+La categoría `location_samples` aplica el límite del plan vigente desde la
+captura, incluso en suscripciones suspendidas. El plazo es de 7 días para
+Básico, 30 para Familiar y 90 para Profesional. El margen de una hora de las
+credenciales no se aplica a las ubicaciones. El plazo nunca aumenta para
+una solicitud anterior. Los comprobantes `location_batches` vencen a las
+24 horas y se eliminan tras la hora adicional de margen.
+
+Desde la migración 00013, `usage_reports` elimina los informes anteriores
+a los siete días de calendario vigentes en Bolivia. El proceso funciona
+también en planes pausados y con el módulo deshabilitado. No necesita la
+clave de cifrado. La consulta excluye las filas caducadas aunque el proceso
+todavía no se haya ejecutado.
+
+Con `00014`, `limit_proposals` cuenta propuestas eliminadas tras 24 horas.
+Su eliminación es independiente de los siete días de informes y de las
+reglas que se hayan guardado en el teléfono.
+
+La salida JSON `maintenance.batch` indica si se aplicó el lote, su duración,
+el límite y los recuentos por categoría. El código de salida es 0 en caso
+de éxito, 1 si falló la operación y 2 si la configuración es inválida. Un lote
+con eliminaciones genera un evento `maintenance.expired_removed` sin
+identificadores personales. Consulta [la política técnica](base-datos.md#limpieza-de-credenciales-temporales).
+
+### Limpieza periódica opcional
+
+El perfil `retention` está desactivado de forma predeterminada. Después
+de verificar la base de destino y la vista previa, el siguiente comando
+**inicia eliminaciones reales de registros vencidos** en esa base. El proceso
+espera a que la API termine de migrar. Solo recibe la conexión a PostgreSQL.
+
+```bash
+docker compose --profile retention up -d --build retention
+docker compose --profile retention logs --tail=10 retention
+docker compose --profile retention stop retention
+```
+
+Cada ciclo procesa hasta doce lotes de mil filas por categoría y espera
+cinco minutos antes del siguiente. Si `at_limit` sigue activo, comprueba el
+retraso acumulado. El servicio sale ante un error y Compose limita los
+reinicios automáticos a tres. Supervisa errores y ausencia de actividad.
+
+Para observar la programación sin eliminar nada usa
+`docker compose exec -T backend apu-maintenance --interval=5m`. Admite
+intervalos de un minuto a 24 horas. La vista previa se limita a un lote
+por ciclo. Sin el perfil hay que ejecutar la purga desde otro programador.

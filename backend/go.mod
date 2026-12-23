@@ -2,9 +2,10 @@ module github.com/VillaAlexTor/Apu/backend
 
 go 1.26.0
 
-toolchain go1.26.11
+toolchain go1.26.12
 
 require (
+	github.com/coder/websocket v1.8.17
 	github.com/go-chi/chi/v5 v5.5.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/pressly/goose/v3 v3.30.1

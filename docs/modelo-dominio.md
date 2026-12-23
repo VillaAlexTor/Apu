@@ -5,12 +5,13 @@
 ```text
 Tenant ──< TenantUser >── User
   ├── Subscription
-  └── Family ──< FamilyGuardian >── Guardian ──< Device
-                                      ├──< DeviceModule
-                                      ├──< Location
-                                      ├──< Geofence
-                                      ├──< Command
-                                      └──< AuditEntry
+  └── Family ──< FamilyGuardian >── TenantUser (guardian)
+        └──< Device
+               ├──< DeviceModule
+               ├──< Location
+               ├──< Geofence
+               ├──< Command
+               └──< AuditEntry
 ```
 
 ### Tenant
@@ -28,8 +29,9 @@ Identidad de acceso del panel con uno o más roles dentro del tenant.
 
 ### Guardian
 
-Identidad autenticable del tutor. Contiene email normalizado, hash de contraseña,
-estado de cuenta y timestamps. Nunca se devuelve el hash.
+Usuario con el rol `guardian` en la organización. Usa sus credenciales de
+`User`. Cada vínculo `FamilyGuardian` le da acceso a una familia mientras la
+cuenta, la organización y la membresía de tutor estén activas.
 
 ### Family
 
@@ -55,6 +57,19 @@ Muestra cifrada con `device_id`, latitud, longitud, precisión, `recorded_at` y
 
 Área circular con nombre, centro, radio, estado activo y configuración de
 notificaciones.
+
+### UsageReport
+
+Informe voluntario de un día en Bolivia por dispositivo. El total y las
+opciones compartidas se cifran juntos. La instalación puede reemplazar o
+borrar sus informes. El servidor conserva como máximo siete fechas.
+
+### LimitProposal
+
+Propuesta cifrada de días, minutos y horas, disponible durante 24 horas
+para un vínculo. La revisión avanza al reemplazarla o retirarla. La lectura
+no cambia la configuración del teléfono. Una regla local incluye la
+aplicación elegida o el descanso general y se puede borrar sin conexión.
 
 ### Command
 

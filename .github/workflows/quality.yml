@@ -1,0 +1,124 @@
+name: Calidad de APU
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quality-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Compilar la app y verificar vinculación, permisos, tiempo de uso y horarios
+        run: |
+          bash gradlew --no-daemon --console=plain :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest :app:lintDebug :app:assembleRelease :app:lintRelease
+          bash -n scripts/verify-emulator.sh
+          bash scripts/tests/EmulatorGuard.Tests.sh
+          bash scripts/verify-apks.sh
+      - name: Comprobar el diagnóstico USB simulado y el paquete de laboratorio
+        shell: pwsh
+        run: |
+          ./scripts/tests/PhonePreflight.Tests.ps1
+          ./scripts/tests/PhoneKit.Tests.ps1
+
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: test_runner
+          POSTGRES_PASSWORD: ephemeral_ci_only
+          POSTGRES_DB: apu_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U test_runner -d apu_e2e"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      APU_ENV: test
+      APU_DATABASE_URL: postgres://test_runner:ephemeral_ci_only@127.0.0.1:5432/apu_e2e?sslmode=disable
+      APU_TEST_DATABASE_URL: postgres://test_runner:ephemeral_ci_only@127.0.0.1:5432/postgres?sslmode=disable
+      APU_HTTP_ADDR: 127.0.0.1:8181
+      APU_ALLOWED_ORIGIN: http://127.0.0.1:3101
+      APU_BILLING_SIMULATOR: "true"
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: "1.26.12"
+          cache-dependency-path: backend/go.sum
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: "24"
+      - name: Revisar secretos y contrato
+        run: |
+          go install github.com/zricethezav/gitleaks/v8@v8.28.0
+          gitleaks dir . --redact --no-banner
+          npx --yes @apidevtools/swagger-cli@4.0.4 validate docs/api/openapi.yaml
+      - name: Probar API y migraciones
+        working-directory: backend
+        run: |
+          go mod verify
+          test -z "$(gofmt -l cmd internal | tee /dev/stderr)"
+          go vet ./...
+          go test -count=1 -race ./...
+          go build -o "$RUNNER_TEMP/apu-api" ./cmd/apu-api
+      - name: Revisar código y dependencias de Go
+        working-directory: backend
+        run: |
+          go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
+          go install github.com/securego/gosec/v2/cmd/gosec@v2.31.0
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+          staticcheck ./...
+          gosec -quiet ./...
+          govulncheck ./...
+      - name: Validar panel
+        working-directory: dashboard
+        run: |
+          npm install --global pnpm@10.33.3
+          pnpm install --frozen-lockfile
+          pnpm audit
+          pnpm lint
+          pnpm exec tsc --noEmit
+          pnpm build
+      - name: Probar sesiones, suscripciones, informes, propuestas, mapa y zonas en Chromium
+        run: |
+          (cd dashboard && pnpm exec playwright install --with-deps chromium)
+          export APU_E2E_EMAIL="e2e-$(cat /proc/sys/kernel/random/uuid)@example.invalid"
+          APU_E2E_PASSWORD="$(cat /proc/sys/kernel/random/uuid)"
+          export APU_E2E_PASSWORD
+          echo "::add-mask::$APU_E2E_PASSWORD"
+          APU_FIELD_ENCRYPTION_KEY="$(node -e "console.log(require('node:crypto').randomBytes(32).toString('base64').replace(/=+$/, ''))")"
+          export APU_FIELD_ENCRYPTION_KEY
+          echo "::add-mask::$APU_FIELD_ENCRYPTION_KEY"
+          (cd backend && APU_BOOTSTRAP_NAME=E2E APU_BOOTSTRAP_EMAIL="$APU_E2E_EMAIL" APU_BOOTSTRAP_PASSWORD="$APU_E2E_PASSWORD" go run ./cmd/apu-admin)
+          "$RUNNER_TEMP/apu-api" &
+          server_pid=$!
+          trap 'kill "$server_pid"' EXIT
+          curl --fail --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:8181/readyz
+          cd dashboard
+          pnpm test:e2e
+      - name: Restaurar la base de pruebas y verificar aislamiento
+        run: docker exec -i "${{ job.services.postgres.id }}" sh -s < backend/scripts/verify-restore.sh

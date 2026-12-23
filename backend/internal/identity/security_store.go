@@ -10,14 +10,18 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-func (store *Store) CreateAuthChallenge(ctx context.Context, userID, purpose string, tokenHash []byte, expiresAt time.Time) error {
+func (store *Store) CreateAuthChallenge(ctx context.Context, user User, purpose string, tokenHash []byte, expiresAt time.Time) error {
 	tx, err := store.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin auth challenge: %w", err)
 	}
 	defer tx.Rollback(ctx)
+	if err := lockLogin(ctx, tx, user); err != nil {
+		return err
+	}
+	userID := user.ID
 	if _, err := tx.Exec(ctx, `
-		UPDATE auth_challenges SET consumed_at = now()
+		UPDATE auth_challenges SET consumed_at = now(), pending_secret_encrypted=NULL
 		WHERE user_id = $1 AND purpose = $2 AND consumed_at IS NULL
 	`, userID, purpose); err != nil {
 		return fmt.Errorf("expire previous auth challenge: %w", err)
@@ -39,7 +43,7 @@ func (store *Store) AuthChallengeByToken(ctx context.Context, token, purpose str
 		       challenge.attempt_count, challenge.expires_at,
 		       users.id::text, users.email::text, users.display_name,
 		       COALESCE(users.password_hash, ''), users.status, users.platform_role,
-		       (users.mfa_enabled_at IS NOT NULL), users.mfa_secret_encrypted
+		       (users.mfa_enabled_at IS NOT NULL), users.mfa_secret_encrypted,users.auth_version
 		FROM auth_challenges AS challenge
 		JOIN users ON users.id = challenge.user_id
 		WHERE challenge.token_hash = $1
@@ -62,6 +66,7 @@ func (store *Store) AuthChallengeByToken(ctx context.Context, token, purpose str
 		&challenge.User.PlatformRole,
 		&challenge.User.MFAEnabled,
 		&challenge.MFASecretEncrypted,
+		&challenge.User.AuthVersion,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return AuthChallenge{}, ErrNotFound
@@ -72,18 +77,19 @@ func (store *Store) AuthChallengeByToken(ctx context.Context, token, purpose str
 	return challenge, nil
 }
 
-func (store *Store) SetAuthChallengeSecret(ctx context.Context, challengeID string, encrypted []byte) error {
-	command, err := store.pool.Exec(ctx, `
-		UPDATE auth_challenges SET pending_secret_encrypted = $2
-		WHERE id = $1 AND consumed_at IS NULL AND expires_at > now() AND purpose = 'mfa_enroll'
-	`, challengeID, encrypted)
+func (store *Store) SetAuthChallengeSecret(ctx context.Context, challengeID string, encrypted []byte) ([]byte, error) {
+	var selected []byte
+	err := store.pool.QueryRow(ctx, `
+        UPDATE auth_challenges SET pending_secret_encrypted=COALESCE(pending_secret_encrypted,$2)
+        WHERE id=$1 AND consumed_at IS NULL AND expires_at>clock_timestamp() AND attempt_count<8 AND purpose='mfa_enroll'
+        RETURNING pending_secret_encrypted`, challengeID, encrypted).Scan(&selected)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
 	if err != nil {
-		return fmt.Errorf("set challenge secret: %w", err)
+		return nil, fmt.Errorf("set challenge secret: %w", err)
 	}
-	if command.RowsAffected() != 1 {
-		return ErrNotFound
-	}
-	return nil
+	return selected, nil
 }
 
 func (store *Store) RecordAuthChallengeFailure(ctx context.Context, challengeID string) error {
@@ -98,28 +104,9 @@ func (store *Store) RecordAuthChallengeFailure(ctx context.Context, challengeID 
 	return nil
 }
 
-func (store *Store) ConsumeAuthChallenge(ctx context.Context, challengeID string) error {
-	command, err := store.pool.Exec(ctx, `
-		UPDATE auth_challenges SET consumed_at = now()
-		WHERE id = $1 AND consumed_at IS NULL AND expires_at > now() AND attempt_count < 8
-	`, challengeID)
-	if err != nil {
-		return fmt.Errorf("consume auth challenge: %w", err)
-	}
-	if command.RowsAffected() != 1 {
-		return ErrNotFound
-	}
-	return nil
-}
-
-func (store *Store) EnableMFA(ctx context.Context, userID string, encryptedSecret []byte, lastUsedStep int64, recoveryHashes [][]byte) error {
-	tx, err := store.pool.Begin(ctx)
-	if err != nil {
-		return fmt.Errorf("begin MFA enrollment: %w", err)
-	}
-	defer tx.Rollback(ctx)
+func enableMFA(ctx context.Context, tx pgx.Tx, userID string, encryptedSecret []byte, lastUsedStep int64, recoveryHashes [][]byte) error {
 	command, err := tx.Exec(ctx, `
-		UPDATE users SET mfa_secret_encrypted = $2, mfa_enabled_at = now(), mfa_last_used_step = $3, updated_at = now()
+        UPDATE users SET mfa_secret_encrypted = $2, mfa_enabled_at = now(), mfa_last_used_step = $3, updated_at = now()
 		WHERE id = $1 AND mfa_enabled_at IS NULL
 	`, userID, encryptedSecret, lastUsedStep)
 	if err != nil {
@@ -142,15 +129,10 @@ func (store *Store) EnableMFA(ctx context.Context, userID string, encryptedSecre
 	`, userID); err != nil {
 		return fmt.Errorf("audit MFA enrollment: %w", err)
 	}
-	return tx.Commit(ctx)
+	return nil
 }
 
-func (store *Store) ConsumeRecoveryCode(ctx context.Context, userID string, codeHash []byte) error {
-	tx, err := store.pool.Begin(ctx)
-	if err != nil {
-		return fmt.Errorf("begin recovery code consumption: %w", err)
-	}
-	defer tx.Rollback(ctx)
+func consumeRecoveryCode(ctx context.Context, tx pgx.Tx, userID string, codeHash []byte) error {
 	command, err := tx.Exec(ctx, `
 		UPDATE mfa_recovery_codes SET used_at = now()
 		WHERE user_id = $1 AND code_hash = $2 AND used_at IS NULL
@@ -159,7 +141,7 @@ func (store *Store) ConsumeRecoveryCode(ctx context.Context, userID string, code
 		return fmt.Errorf("consume recovery code: %w", err)
 	}
 	if command.RowsAffected() != 1 {
-		return ErrNotFound
+		return ErrConflict
 	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO audit_log (actor_user_id, action, resource_type, resource_id)
@@ -167,11 +149,11 @@ func (store *Store) ConsumeRecoveryCode(ctx context.Context, userID string, code
 	`, userID); err != nil {
 		return fmt.Errorf("audit recovery code: %w", err)
 	}
-	return tx.Commit(ctx)
+	return nil
 }
 
-func (store *Store) ConsumeTOTP(ctx context.Context, userID string, step int64) error {
-	command, err := store.pool.Exec(ctx, `
+func consumeTOTP(ctx context.Context, tx pgx.Tx, userID string, step int64) error {
+	command, err := tx.Exec(ctx, `
 		UPDATE users SET mfa_last_used_step = $2, updated_at = now()
 		WHERE id = $1 AND mfa_enabled_at IS NOT NULL
 		  AND (mfa_last_used_step IS NULL OR mfa_last_used_step < $2)
@@ -185,14 +167,18 @@ func (store *Store) ConsumeTOTP(ctx context.Context, userID string, step int64) 
 	return nil
 }
 
-func (store *Store) CreatePasswordReset(ctx context.Context, userID string, tokenHash []byte, expiresAt time.Time) error {
+func (store *Store) CreatePasswordReset(ctx context.Context, user User, tokenHash []byte, expiresAt time.Time) error {
 	tx, err := store.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin password reset: %w", err)
 	}
 	defer tx.Rollback(ctx)
+	if err := lockLogin(ctx, tx, user); err != nil {
+		return err
+	}
+	userID := user.ID
 	if _, err := tx.Exec(ctx, `
-		UPDATE password_reset_tokens SET used_at = now()
+        UPDATE password_reset_tokens SET used_at = now()
 		WHERE user_id = $1 AND used_at IS NULL
 	`, userID); err != nil {
 		return fmt.Errorf("invalidate password resets: %w", err)
@@ -221,10 +207,10 @@ func (store *Store) ResetPassword(ctx context.Context, token, passwordHash strin
 	defer tx.Rollback(ctx)
 	var resetID, userID string
 	err = tx.QueryRow(ctx, `
-		SELECT id::text, user_id::text
-		FROM password_reset_tokens
-		WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()
-		FOR UPDATE
+		SELECT r.id::text,u.id::text
+        FROM password_reset_tokens r JOIN users u ON u.id=r.user_id
+        WHERE r.token_hash=$1 AND r.used_at IS NULL AND r.expires_at>clock_timestamp() AND u.status='active'
+        FOR UPDATE OF u
 	`, digest[:]).Scan(&resetID, &userID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
@@ -232,50 +218,40 @@ func (store *Store) ResetPassword(ctx context.Context, token, passwordHash strin
 	if err != nil {
 		return fmt.Errorf("resolve password reset: %w", err)
 	}
-	if _, err := tx.Exec(ctx, `UPDATE password_reset_tokens SET used_at = now() WHERE id = $1`, resetID); err != nil {
+	tag, err := tx.Exec(ctx, `UPDATE password_reset_tokens SET used_at=clock_timestamp()
+        WHERE id=$1 AND used_at IS NULL AND expires_at>clock_timestamp()`, resetID)
+	if err != nil {
 		return fmt.Errorf("consume password reset: %w", err)
 	}
-	if _, err := tx.Exec(ctx, `
-		UPDATE users SET password_hash = $2, password_changed_at = now(), updated_at = now()
-		WHERE id = $1 AND status = 'active'
-	`, userID, passwordHash); err != nil {
-		return fmt.Errorf("update reset password: %w", err)
+	if tag.RowsAffected() != 1 {
+		return ErrNotFound
 	}
-	if _, err := tx.Exec(ctx, `UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`, userID); err != nil {
-		return fmt.Errorf("revoke reset sessions: %w", err)
-	}
-	if _, err := tx.Exec(ctx, `UPDATE auth_challenges SET consumed_at = now() WHERE user_id = $1 AND consumed_at IS NULL`, userID); err != nil {
-		return fmt.Errorf("revoke reset challenges: %w", err)
-	}
-	if _, err := tx.Exec(ctx, `
-		INSERT INTO audit_log (actor_user_id, action, resource_type, resource_id)
-		VALUES ($1, 'auth.password_reset.completed', 'user', $1)
-	`, userID); err != nil {
-		return fmt.Errorf("audit password reset: %w", err)
+	if err := replacePassword(ctx, tx, userID, passwordHash, "auth.password_reset.completed"); err != nil {
+		return err
 	}
 	return tx.Commit(ctx)
 }
 
-func (store *Store) ChangePassword(ctx context.Context, userID, passwordHash string) error {
-	tx, err := store.pool.Begin(ctx)
-	if err != nil {
-		return fmt.Errorf("begin password change: %w", err)
+func (store *Store) ChangePassword(ctx context.Context, user User, passwordHash string) error {
+	return pgx.BeginFunc(ctx, store.pool, func(tx pgx.Tx) error {
+		if err := lockLogin(ctx, tx, user); err != nil {
+			return err
+		}
+		return replacePassword(ctx, tx, user.ID, passwordHash, "auth.password.changed")
+	})
+}
+
+func replacePassword(ctx context.Context, tx pgx.Tx, userID, passwordHash, action string) error {
+	if _, err := tx.Exec(ctx, `UPDATE users SET password_hash=$2,password_changed_at=now(),updated_at=now()
+        WHERE id=$1`, userID, passwordHash); err != nil {
+		return fmt.Errorf("replace password: %w", err)
 	}
-	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `
-		UPDATE users SET password_hash = $2, password_changed_at = now(), updated_at = now()
-		WHERE id = $1 AND status = 'active'
-	`, userID, passwordHash); err != nil {
-		return fmt.Errorf("change password: %w", err)
+	if _, err := invalidateAccess(ctx, tx, userID); err != nil {
+		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`, userID); err != nil {
-		return fmt.Errorf("revoke changed password sessions: %w", err)
+	if _, err := tx.Exec(ctx, `INSERT INTO audit_log(actor_user_id,action,resource_type,resource_id)
+        VALUES ($1,$2,'user',$1)`, userID, action); err != nil {
+		return fmt.Errorf("audit password replacement: %w", err)
 	}
-	if _, err := tx.Exec(ctx, `
-		INSERT INTO audit_log (actor_user_id, action, resource_type, resource_id)
-		VALUES ($1, 'auth.password.changed', 'user', $1)
-	`, userID); err != nil {
-		return fmt.Errorf("audit password change: %w", err)
-	}
-	return tx.Commit(ctx)
+	return nil
 }

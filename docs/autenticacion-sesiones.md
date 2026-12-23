@@ -13,7 +13,7 @@
 
 Las contraseñas se almacenan con Argon2id. Los identificadores de sesión y
 tokens CSRF nunca se almacenan en texto plano ni aparecen en logs. Los tokens
-de dispositivos Android serán credenciales distintas y no reutilizarán la
+de dispositivos Android son credenciales distintas y no reutilizan la
 sesión humana del panel.
 
 ## Invitaciones
@@ -21,19 +21,58 @@ sesión humana del panel.
 No existe registro público. Un `platform_admin` crea la organización y asigna
 el rol inicial. Para cuentas nuevas, la API genera un token de activación de un
 solo uso, almacena únicamente su hash y lo invalida al aceptarlo o al superar
-72 horas. El enlace se muestra una sola vez al operador; el transporte por
-correo se integrará cuando exista un proveedor configurado.
+72 horas. El enlace se muestra una sola vez al operador. Puede retirarlo
+desde la lista de usuarios, lo que libera la plaza de esa invitación. La
+activación y la retirada se excluyen mutuamente. La entrega de invitaciones
+por correo queda pendiente.
+
+## Enlaces de un solo uso
+
+Los enlaces nuevos de activación y recuperación transportan el secreto en el
+fragmento `#token=…`. El navegador carga `/activar` o `/restablecer` sin enviar
+ese fragmento al servidor web. El formulario lo conserva en memoria, limpia
+la dirección de la pestaña y envía el secreto a la API al confirmar. Si se
+recarga la página antes de confirmar, hay que abrir de nuevo el enlace
+original. No se deben compartir enlaces ni incluirlos en capturas o logs.
+
+Los enlaces anteriores con `?token=…` siguen funcionando durante su vigencia.
+En esos casos la petición inicial incluye la consulta. Hay que excluirla de
+los registros de acceso del servidor web y del proxy. El formulario rechaza
+enlaces con varios tokens o con un token mal formado.
+
+## Renovación
+
+La persona abre **Seguridad**, despliega **Sesión actual** y confirma su
+contraseña antes del vencimiento. `POST /api/v1/auth/session/renew` requiere
+la cookie y el token CSRF vigentes. La operación conserva el identificador
+interno de la sesión y su verificación MFA. Rota ambos secretos, devuelve
+`expiresAt` y registra `auth.session.renewed` en la misma transacción. Dos
+solicitudes con los mismos secretos solo pueden renovar una vez. Las demás
+sesiones del usuario mantienen sus fechas.
+
+Cada renovación añade el TTL configurado a la hora actual, con un límite
+absoluto de dos TTL desde el inicio de la sesión o siete días, lo que ocurra
+antes. Con la configuración local el límite es de 24 horas desde el ingreso.
+Si se alcanza el máximo, la API devuelve `409 session_limit`. Al expirar o
+revocarse la sesión hay que iniciar sesión de nuevo, incluido MFA si procede.
+Una respuesta perdida después de la rotación puede exigir un nuevo ingreso.
 
 ## Revocación
 
 Revocar todas las sesiones ante cambio de contraseña, desactivación, sospecha de
 compromiso o cambio sensible de rol. Cerrar sesión revoca inmediatamente el
-registro correspondiente. Revocar también la credencial del dispositivo al
-desvincularlo.
+registro correspondiente. La revocación global invalida enlaces de recuperación,
+retos MFA, códigos de emparejamiento y verificaciones de contraseña en curso.
+Al cambiar el rol se invalidan los códigos que se emitieron con el rol anterior
+en esa organización. Guardar el mismo rol conserva las sesiones.
 
 ## MFA y recuperación
 
 MFA TOTP es obligatorio para `platform_admin`, `tenant_owner` y `tenant_admin`.
+Las cuentas que ya activaron MFA conservan el segundo factor aunque cambien de rol.
+El consumo del reto, del paso TOTP o código de recuperación, la creación de
+sesión y la auditoría se confirman en una transacción. Un fallo de persistencia
+permite reintentar con el mismo reto si todavía es válido.
 El secreto TOTP se cifra con AES-256-GCM, cada paso TOTP solo puede utilizarse
 una vez y el alta entrega diez códigos de recuperación de un solo uso. Los
 retos de autenticación vencen después de cinco minutos y se bloquean al octavo

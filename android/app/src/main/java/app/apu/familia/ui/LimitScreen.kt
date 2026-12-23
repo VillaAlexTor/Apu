@@ -1,0 +1,310 @@
+package app.apu.familia.ui
+
+import android.Manifest
+import android.content.Intent
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import app.apu.familia.ApuApplication
+import app.apu.familia.limits.*
+import app.apu.familia.usage.usageAllowed
+import java.time.Instant
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+@Composable
+internal fun LimitScreen(id: String, back: () -> Unit) {
+    val context = LocalContext.current
+    val store = (context.applicationContext as ApuApplication).limits
+    val monitoring by store.monitoring.collectAsState()
+    val scope = rememberCoroutineScope()
+    var rules by remember(id) { mutableStateOf<List<AppLimit>?>(null) }
+    var apps by remember { mutableStateOf<List<LocalApp>?>(null) }
+    var selecting by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<LocalApp?>(null) }
+    var deleting by remember { mutableStateOf<AppLimit?>(null) }
+    var reading by remember { mutableStateOf(Reading(Instant.now())) }
+    var resumed by remember { mutableStateOf(true) }
+    var allowed by remember { mutableStateOf(context.usageAllowed()) }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf("") }
+    var retry by remember { mutableIntStateOf(0) }
+    val scroll = rememberScrollState()
+    val editor = editing
+    val list = rules
+
+    fun closeStep() {
+        editing = null
+        selecting = false
+        apps = null
+        error = ""
+    }
+    fun leave() {
+        if (busy) return
+        if (selecting || editing != null) closeStep() else back()
+    }
+
+    BackHandler { leave() }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
+        resumed = false
+        reading = Reading(Instant.now())
+        apps = null
+        deleting = null
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        resumed = true
+        allowed = context.usageAllowed()
+    }
+    LaunchedEffect(id, retry) {
+        try {
+            rules = store.read(id)
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) { error = "No se pudieron leer los límites. Comprueba el vínculo." }
+    }
+    LaunchedEffect(selecting, editor) { scroll.scrollTo(0) }
+    LaunchedEffect(selecting, resumed) {
+        if (selecting && resumed) {
+            try {
+                apps = context.launchableApps()
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                selecting = false
+                error = "No se pudieron consultar las aplicaciones. Vuelve a intentarlo."
+            }
+        }
+    }
+    LaunchedEffect(list, resumed, selecting, editor) {
+        if (!resumed || selecting || editor != null || list.isNullOrEmpty()) return@LaunchedEffect
+        val reader = LimitReader()
+        while (true) {
+            allowed = context.usageAllowed()
+            try {
+                reading = reader.read(context, list)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) { reading = Reading(Instant.now()) }
+            delay(15_000)
+        }
+    }
+
+    fun change(target: String, item: AppLimit?, feedback: String) {
+        if (busy) return
+        busy = true
+        error = ""
+        scope.launch {
+            try {
+                val wasMonitoring = monitoring
+                if (wasMonitoring) context.stopLimits()
+                rules = store.change(id, target, item)
+                reading = Reading(Instant.now())
+                closeStep()
+                message = if (wasMonitoring && rules.orEmpty().any { it.enabled }) "$feedback Vuelve a activar los avisos." else feedback
+                scroll.scrollTo(0)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) { error = "No se pudo guardar. Comprueba el vínculo y vuelve a intentarlo." }
+            finally { busy = false }
+        }
+    }
+    fun settings(intent: Intent) {
+        try { context.startActivity(intent) }
+        catch (_: Exception) { error = "Abre Ajustes manualmente para revisar los permisos." }
+    }
+    fun start() {
+        message = ""
+        error = ""
+        try {
+            if (context.canNotifyLimits()) context.startLimits(id)
+            else error = "Activa las notificaciones de APU y sus canales de avisos."
+        } catch (_: Exception) { error = "No se pudieron iniciar los avisos. Revisa los permisos." }
+    }
+    val notificationRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { start() }
+
+    Scaffold(contentWindowInsets = WindowInsets.safeDrawing) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
+            Column(
+                Modifier.widthIn(max = 540.dp).fillMaxWidth().verticalScroll(scroll)
+                    .imePadding().padding(horizontal = 24.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                TextButton(onClick = ::leave, enabled = !busy, contentPadding = PaddingValues(0.dp)) {
+                    Text(if (editor == null && !selecting) "Volver a tiempo de uso" else "Volver a límites")
+                }
+                if (error.isNotEmpty()) {
+                    Text(error, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
+                    if (list == null) TextButton(onClick = { retry++; error = "" }) { Text("Reintentar") }
+                }
+                when {
+                    list == null -> if (error.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    editor != null -> LimitEditor(id, editor, list.find { it.target == editor.target }, busy, {
+                        change(it.target, it, "Límite guardado.")
+                    }, ::closeStep)
+                    selecting -> AppPicker(apps, list) {
+                        selecting = false
+                        apps = null
+                        editing = it
+                    }
+                    else -> {
+                        Text("Límites y horarios", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge)
+                        Text("Elige cuánto tiempo usar cada aplicación y cuándo descansar. Las reglas se quedan en este teléfono.")
+                        if (message.isNotEmpty()) Text(message, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                        if (list.size < MAX_RULES) {
+                            Button(onClick = { selecting = true; message = ""; error = "" },
+                                enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Elegir aplicación") }
+                            if (list.none { it.target.isEmpty() }) {
+                                OutlinedButton(onClick = { editing = LocalApp("", "Descanso general"); message = "" },
+                                    enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Añadir descanso general") }
+                            }
+                        } else Text("Ya tienes $MAX_RULES reglas. Elimina una para añadir otra.")
+                        if (list.isNotEmpty()) {
+                            HorizontalDivider()
+                            Text("Hoy en Bolivia", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+                            if (reading.partial) Text("Registro parcial. Pueden faltar minutos de uso.")
+                            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                            list.forEach { item ->
+                                key(item.target) {
+                                    val label = remember(item.target, resumed) { context.labelFor(item.target) }
+                                    LimitRow(item, label, reading, busy, {
+                                        editing = LocalApp(item.target, label)
+                                        message = ""
+                                    }, {
+                                        change(item.target, item.copy(enabled = !item.enabled),
+                                            if (item.enabled) "Regla en pausa." else "Regla reanudada.")
+                                    }, { deleting = item })
+                                }
+                            }
+                            Text(if (monitoring) "Avisos activos" else "Avisos desactivados", style = MaterialTheme.typography.titleLarge)
+                            Text(if (list.needsUsageAccess()) "APU revisa los minutos en este teléfono mientras la pantalla está encendida."
+                                else "APU comprueba el horario con la pantalla encendida, sin leer el uso de las aplicaciones.")
+                            Text("Puedes detener los avisos desde la notificación. Los avisos no bloquean otras aplicaciones.")
+                            if (monitoring) {
+                                Button(onClick = { context.stopLimits() }, modifier = Modifier.fillMaxWidth()) { Text("Detener avisos") }
+                            } else if (!allowed && list.needsUsageAccess()) {
+                                Text("Para calcular los minutos y recibir avisos, permite el acceso de uso de APU.")
+                                OutlinedButton(onClick = { settings(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }) {
+                                    Text("Revisar acceso de uso")
+                                }
+                            } else {
+                                Button(onClick = {
+                                    if (Build.VERSION.SDK_INT >= 33 && !context.canNotifyLimits()) {
+                                        notificationRequest.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    } else start()
+                                }, enabled = !busy && list.any { it.enabled }, modifier = Modifier.fillMaxWidth()) {
+                                    Text("Activar avisos")
+                                }
+                                if (!context.canNotifyLimits()) {
+                                    TextButton(onClick = {
+                                        settings(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+                                    }) { Text("Configurar notificaciones") }
+                                }
+                            }
+                        }
+                        HorizontalDivider()
+                        Text("Bloqueo del sistema", style = MaterialTheme.typography.titleMedium)
+                        Text("Para pausar una aplicación al agotar sus minutos, abre Bienestar digital en Ajustes y configura su temporizador si está disponible. Los ajustes de Android son independientes de APU.")
+                        TextButton(onClick = { settings(Intent(Settings.ACTION_SETTINGS)) }) { Text("Abrir ajustes de Android") }
+                        Spacer(Modifier.height(8.dp))
+                    }
+                }
+            }
+        }
+    }
+    deleting?.let { item ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("¿Eliminar esta regla?") },
+            text = { Text("Se quitarán los límites de ${context.labelFor(item.target)} de este teléfono.") },
+            confirmButton = { TextButton(onClick = {
+                deleting = null
+                change(item.target, null, "Regla eliminada.")
+            }) { Text("Eliminar regla") } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancelar") } },
+        )
+    }
+}
+
+@Composable
+private fun AppPicker(apps: List<LocalApp>?, list: List<AppLimit>, choose: (LocalApp) -> Unit) {
+    Text("Elegir aplicación", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
+    Text("Solo se muestran aplicaciones que puedes abrir desde este perfil.")
+    var query by remember { mutableStateOf("") }
+    OutlinedTextField(query, { query = it.take(80) }, label = { Text("Buscar aplicación") },
+        singleLine = true, modifier = Modifier.fillMaxWidth())
+    if (apps == null) {
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+        return
+    }
+    val matching = apps.filter { it.name.contains(query.trim(), true) || it.target.contains(query.trim(), true) }
+    if (matching.isEmpty()) Text("No se encontraron aplicaciones.")
+    var count by remember(query) { mutableIntStateOf(15) }
+    matching.take(count).forEach { item ->
+        TextButton(onClick = { choose(item) }, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth()) {
+                Text(item.name, style = MaterialTheme.typography.titleMedium)
+                Text(item.target, style = MaterialTheme.typography.bodyMedium)
+                if (list.any { it.target == item.target }) Text("Editar límite")
+            }
+        }
+    }
+    if (matching.size > count) TextButton(onClick = { count += 15 }) { Text("Ver más aplicaciones") }
+}
+
+@Composable
+private fun LimitRow(
+    item: AppLimit, name: String, reading: Reading, busy: Boolean,
+    edit: () -> Unit, toggle: () -> Unit, remove: () -> Unit,
+) {
+    val used = reading.minutes[item.target]
+    val status = item.rule.status(reading.time, used)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(name, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+        Text(daysText(item.rule.days))
+        item.rule.minutes?.let { minutes ->
+            Text(when {
+                !item.enabled -> "Límite de ${duration(minutes)}"
+                status.budget == null -> "Hoy no hay límite de minutos."
+                used == null -> "Límite de ${duration(minutes)} · Uso sin verificar"
+                status.reached -> "${duration(used)} de ${duration(minutes)} · Límite alcanzado"
+                else -> "${duration(used)} de ${duration(minutes)} · Quedan ${duration(minutes - used)}"
+            })
+            if (item.enabled && used != null && status.budget != null) {
+                LinearProgressIndicator(
+                    progress = { (used.toFloat() / minutes).coerceAtMost(1f) },
+                    modifier = Modifier.fillMaxWidth(),
+                    trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .12f),
+                    drawStopIndicator = {},
+                )
+            }
+        }
+        item.rule.rest?.let { rest ->
+            Text(if (item.enabled && status.resting) "En descanso hasta las ${clockText(rest.end)}"
+                else "Descanso de ${restText(rest)}")
+        }
+        if (!item.enabled) Text("En pausa", color = MaterialTheme.colorScheme.tertiary)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = edit, enabled = !busy) { Text("Editar") }
+            TextButton(onClick = toggle, enabled = !busy) { Text(if (item.enabled) "Pausar" else "Reanudar") }
+            TextButton(onClick = remove, enabled = !busy) { Text("Eliminar", color = MaterialTheme.colorScheme.error) }
+        }
+        HorizontalDivider()
+    }
+}

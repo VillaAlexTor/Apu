@@ -13,5 +13,5 @@ export default function SecurityPage() {
 async function ProtectedSecurity() {
   const session = await getServerSession();
   if (!session) redirect("/");
-  return <main className="security-page"><section className="security-sheet"><div className="security-wordmark">APU<span /></div><ChangePasswordForm returnTo={session.redirect} /></section></main>;
+  return <main className="security-page"><section className="security-sheet"><div className="security-wordmark">APU<span /></div><ChangePasswordForm expiresAt={session.expiresAt} returnTo={session.redirect} /></section></main>;
 }

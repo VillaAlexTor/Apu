@@ -2,9 +2,8 @@
 
 ## Requisitos locales
 
-- Go 1.26 o superior dentro de la serie soportada por el proyecto.
-- Node.js 24 LTS y pnpm 10.
-- JDK 17 y Android Studio.
+- Go 1.26.12.
+- Node.js 24 LTS y pnpm 10.33.3.
 - PostgreSQL 18 o Docker.
 - Git.
 
@@ -19,28 +18,55 @@ docker compose up -d postgres
 La guía completa para ejecutar servicios individuales o todo el stack está en
 [`docker.md`](./docker.md).
 
-Cada aplicación tendrá un `.env.example`. Los archivos `.env`, claves Firebase,
+Compose toma los valores locales del archivo `.env` en la raíz si existe.
+Consulta [las variables de ejemplo](../.env.example). Los archivos `.env`, claves Firebase,
 keystores y credenciales nunca se versionan.
 
 ## Flujo diario
 
 ```bash
-# Backend
+# Backend desde la raíz del repositorio, con la base local de ejemplo
 cd backend
 go test ./...
+APU_ENV=local APU_HTTP_ADDR=:8081 APU_BILLING_SIMULATOR=true \
+APU_DATABASE_URL='postgres://apu:apu_local_only@localhost:5433/apu?sslmode=disable' \
 go run ./cmd/apu-api
 
-# Dashboard
+# Dashboard desde la raíz, en otra terminal
 cd dashboard
 pnpm install
 pnpm lint
 pnpm dev
-
-# Android
-cd android
-./gradlew test
-./gradlew assembleDebug
 ```
+
+El [recorrido de navegador con Docker](../dashboard/README.md#prueba-de-extremo-a-extremo)
+se ejecuta con `pnpm test:compose` desde `dashboard/`. Incluye una instalación
+simulada. Para probar la vinculación con Keystore en un emulador o teléfono
+sigue la [guía de Android](../android/README.md).
+
+## Pruebas de integración con PostgreSQL
+
+Desde `backend/`, configura `APU_TEST_DATABASE_URL` con una URL de PostgreSQL
+de pruebas, por ejemplo `postgres://usuario:clave@localhost:5433/postgres?sslmode=disable`.
+La cuenta de pruebas necesita permiso para crear bases. Ejecuta
+`go test -race -count=1 -v ./...`.
+
+Cada prueba crea una base temporal con nombre aleatorio, aplica las migraciones
+y elimina esa base al terminar. Las pruebas cubren el aislamiento por familia,
+los cupos concurrentes, los permisos de facturación, los pagos simulados y la
+migración de organizaciones anteriores. Sin la variable, Go omite la integración
+y ejecuta las pruebas unitarias.
+
+El flujo de GitHub Actions en `.github/workflows/quality.yml` ejecuta las pruebas
+con PostgreSQL 18, el análisis estático y de dependencias, la búsqueda de secretos,
+la validación de OpenAPI, la compilación del panel y las pruebas de navegador.
+Otro trabajo compila los APK Android y sus pruebas instrumentadas. Ejecuta
+las pruebas unitarias, Android Lint de ambas variantes, la comprobación
+de permisos y firma de depuración de los [APK finales](../android/scripts/verify-apks.sh)
+y los ensayos del paquete de laboratorio, el diagnóstico USB y los
+controles del guion de emuladores con ADB simulado. Las pruebas en emuladores y
+[teléfonos físicos](pruebas-ubicacion-android.md) se ejecutan aparte.
+El flujo de navegador usa un operador temporal y un entorno sin credenciales del proyecto.
 
 ## Migraciones
 

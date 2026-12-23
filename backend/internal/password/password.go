@@ -77,13 +77,17 @@ func Verify(value, encoded string) (bool, error) {
 		return false, err
 	}
 
+	keyLen := len(expected)
+	if keyLen < 16 || keyLen > 64 {
+		return false, ErrInvalidHash
+	}
 	actual := argon2.IDKey(
 		[]byte(value),
 		salt,
 		parameters.time,
 		parameters.memory,
 		parameters.threads,
-		uint32(len(expected)),
+		uint32(keyLen),
 	)
 	return subtle.ConstantTimeCompare(actual, expected) == 1, nil
 }
@@ -128,7 +132,7 @@ func parse(encoded string) (params, []byte, []byte, error) {
 		return params{}, nil, nil, ErrInvalidHash
 	}
 	digest, err := base64.RawStdEncoding.DecodeString(parts[5])
-	if err != nil || len(digest) < 16 || len(digest) > 64 {
+	if err != nil {
 		return params{}, nil, nil, ErrInvalidHash
 	}
 

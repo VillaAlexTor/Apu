@@ -11,6 +11,7 @@ en el mismo cambio.
 
 - [Requisitos](./requisitos.md)
 - [Criterios de aceptación](./criterios-aceptacion.md)
+- [Pruebas locales y criterios pendientes](./evidencia-mvp.md)
 - [Modelo de dominio](./modelo-dominio.md)
 - [Glosario](./glosario-dominio.md)
 - [Flujos](./flujos.md)
@@ -28,6 +29,11 @@ en el mismo cambio.
 - [Base de datos](./base-datos.md)
 - [Eventos](./eventos.md)
 - [Contrato de API](./api/README.md)
+- [Emparejamiento y revocación de dispositivos](./api/emparejamiento.md)
+- [Ubicación, mapa y geocercas](./api/ubicacion.md)
+- [Tiempo de uso, informes manuales y estado opcional](./api/tiempo-de-uso.md)
+- [Límites por aplicación, horarios y propuestas familiares](./api/limites-horarios.md)
+- [Diagnóstico USB y pruebas pendientes en teléfonos físicos](./pruebas-ubicacion-android.md)
 - [OpenAPI](./api/openapi.yaml)
 - [Decisiones ADR](./decisiones-adr.md)
 - [Plantilla ADR](./plantilla-adr.md)
@@ -47,6 +53,7 @@ en el mismo cambio.
 ### Desarrollo y calidad
 
 - [Guía de desarrollo](./guia-desarrollo.md)
+- [Compilación y pruebas en Android](../android/README.md)
 - [Ejecución local con Docker](./docker.md)
 - [Convenciones de código](./convenciones-codigo.md)
 - [Configuración por entorno](./configuracion.md)

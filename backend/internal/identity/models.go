@@ -6,7 +6,8 @@ type User struct {
 	ID           string
 	Email        string
 	DisplayName  string
-	PasswordHash string
+	PasswordHash string `json:"-"`
+	AuthVersion  int64  `json:"-"`
 	Status       string
 	PlatformRole *string
 	MFAEnabled   bool

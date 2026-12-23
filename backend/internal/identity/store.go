@@ -31,7 +31,7 @@ func (store *Store) FindUserByEmail(ctx context.Context, email string) (User, er
 	var user User
 	err := store.pool.QueryRow(ctx, `
 		SELECT id::text, email::text, display_name, COALESCE(password_hash, ''), status, platform_role,
-		       (mfa_enabled_at IS NOT NULL)
+		       (mfa_enabled_at IS NOT NULL), auth_version
 		FROM users
 		WHERE email = $1
 	`, email).Scan(
@@ -42,6 +42,7 @@ func (store *Store) FindUserByEmail(ctx context.Context, email string) (User, er
 		&user.Status,
 		&user.PlatformRole,
 		&user.MFAEnabled,
+		&user.AuthVersion,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, ErrNotFound
@@ -81,17 +82,17 @@ func (store *Store) CreateSession(
 	csrfHash []byte,
 	expiresAt time.Time,
 ) (Session, error) {
-	return store.createSession(ctx, user, tokenHash, csrfHash, expiresAt, false)
+	return store.createSession(ctx, user, tokenHash, csrfHash, expiresAt, nil)
 }
 
 func (store *Store) CreateMFASession(
 	ctx context.Context,
-	user User,
+	proof MFAProof,
 	tokenHash []byte,
 	csrfHash []byte,
 	expiresAt time.Time,
 ) (Session, error) {
-	return store.createSession(ctx, user, tokenHash, csrfHash, expiresAt, true)
+	return store.createSession(ctx, proof.Challenge.User, tokenHash, csrfHash, expiresAt, &proof)
 }
 
 func (store *Store) createSession(
@@ -100,13 +101,24 @@ func (store *Store) createSession(
 	tokenHash []byte,
 	csrfHash []byte,
 	expiresAt time.Time,
-	mfaVerified bool,
+	proof *MFAProof,
 ) (Session, error) {
 	tx, err := store.pool.Begin(ctx)
 	if err != nil {
 		return Session{}, fmt.Errorf("begin session transaction: %w", err)
 	}
 	defer tx.Rollback(ctx)
+
+	if err := lockLogin(ctx, tx, user); err != nil {
+		return Session{}, err
+	}
+	mfaVerified := proof != nil
+	if mfaVerified {
+		if err := finishMFA(ctx, tx, *proof); err != nil {
+			return Session{}, err
+		}
+		user.MFAEnabled = true
+	}
 
 	var session Session
 	session.User = user
@@ -156,7 +168,7 @@ func (store *Store) SessionByToken(ctx context.Context, token string) (Session, 
 		          COALESCE(users.password_hash, ''),
 		          users.status,
 		          users.platform_role,
-		          (users.mfa_enabled_at IS NOT NULL),
+		          (users.mfa_enabled_at IS NOT NULL), users.auth_version,
 		          (sessions.mfa_verified_at IS NOT NULL)
 	`, tokenHash[:]).Scan(
 		&session.ID,
@@ -169,6 +181,7 @@ func (store *Store) SessionByToken(ctx context.Context, token string) (Session, 
 		&session.User.Status,
 		&session.User.PlatformRole,
 		&session.User.MFAEnabled,
+		&session.User.AuthVersion,
 		&session.MFAVerified,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -183,6 +196,53 @@ func (store *Store) SessionByToken(ctx context.Context, token string) (Session, 
 		return Session{}, err
 	}
 	return session, nil
+}
+
+// RenewSession replaces both secrets in place. The session ID and initial MFA
+// verification are preserved so revocation cannot miss a concurrent renewal.
+// Rechecking the old CSRF hash under lock allows just one rotation per token.
+func (store *Store) RenewSession(ctx context.Context, session Session, tokenHash, csrfHash []byte, ttl time.Duration) (time.Time, error) {
+	var expiry time.Time
+	err := pgx.BeginFunc(ctx, store.pool, func(tx pgx.Tx) error {
+		if err := lockLogin(ctx, tx, session.User); err != nil {
+			return err
+		}
+		var created, previous time.Time
+		err := tx.QueryRow(ctx, `SELECT created_at, expires_at FROM sessions
+			WHERE id=$1 AND user_id=$2 AND csrf_hash=$3 AND revoked_at IS NULL
+			AND expires_at>clock_timestamp() AND (mfa_verified_at IS NOT NULL)=$4 FOR UPDATE`,
+			session.ID, session.User.ID, session.CSRFHash, session.MFAVerified).Scan(&created, &previous)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		var now time.Time
+		if err := tx.QueryRow(ctx, "SELECT clock_timestamp()").Scan(&now); err != nil {
+			return err
+		}
+		if !previous.After(now) {
+			return ErrNotFound
+		}
+		expiry = now.Add(ttl)
+		limit := created.Add(min(2*ttl, 7*24*time.Hour))
+		if expiry.After(limit) {
+			expiry = limit
+		}
+		if !expiry.After(previous) {
+			return ErrConflict
+		}
+		if _, err = tx.Exec(ctx, `UPDATE sessions SET token_hash=$2, csrf_hash=$3, expires_at=$4, last_seen_at=$5 WHERE id=$1`, session.ID, tokenHash, csrfHash, expiry, now); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO audit_log(actor_user_id,action,resource_type,resource_id) VALUES ($1,'auth.session.renewed','session',$2)`, session.User.ID, session.ID)
+		return err
+	})
+	if err != nil {
+		return time.Time{}, err
+	}
+	return expiry.UTC(), nil
 }
 
 func (store *Store) RevokeSession(ctx context.Context, session Session) error {

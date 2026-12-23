@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/mail"
 	"os"
@@ -47,17 +46,17 @@ func run(logger *slog.Logger) error {
 	defer cancel()
 	pool, err := database.Open(ctx, databaseURL)
 	if err != nil {
-		return err
+		return errors.New("could not connect to PostgreSQL or migrate the database")
 	}
 	defer pool.Close()
 
-	user, err := identity.NewStore(pool).CreatePlatformAdmin(ctx, email, displayName, passwordHash)
+	_, err = identity.NewStore(pool).CreatePlatformAdmin(ctx, email, displayName, passwordHash)
 	if err != nil {
 		if errors.Is(err, identity.ErrEmailConflict) {
-			return fmt.Errorf("a user with email %s already exists", email)
+			return errors.New("a user with that email already exists")
 		}
-		return err
+		return errors.New("could not store administrator and audit event")
 	}
-	logger.Info("platform administrator created", "user_id", user.ID, "email", user.Email)
+	logger.Info("platform administrator created")
 	return nil
 }

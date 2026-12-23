@@ -24,6 +24,7 @@ type platformStore interface {
 	PlatformUsers(context.Context) ([]identity.PlatformUser, error)
 	CreateInvitation(context.Context, identity.User, string, string, string, string, []byte, time.Time) (identity.InvitationResult, error)
 	ActivateInvitation(context.Context, string, string) error
+	RevokeInvitation(context.Context, identity.User, string) error
 	SetUserStatus(context.Context, identity.User, string, string) error
 	RevokeUserSessions(context.Context, identity.User, string) (int64, error)
 	SetMembershipRole(context.Context, identity.User, string, string, string) error
@@ -124,12 +125,32 @@ func (server *Server) createTenant(writer http.ResponseWriter, request *http.Req
 	writeJSON(writer, http.StatusCreated, tenant)
 }
 
+func (server *Server) confirmOperator(w http.ResponseWriter, r *http.Request, currentPassword string) bool {
+	for _, param := range []string{"tenantID", "userID", "invitationID"} {
+		if id := chi.URLParam(r, param); id != "" && !uuidPattern.MatchString(id) {
+			writeError(w, http.StatusBadRequest, "invalid_request", "Revisa el identificador del recurso.")
+			return false
+		}
+	}
+	if err := server.reauthenticate(r, currentPassword); err != nil {
+		if !writeReauthError(w, err) {
+			server.internalError(w, r, err)
+		}
+		return false
+	}
+	return true
+}
+
 func (server *Server) setTenantStatus(writer http.ResponseWriter, request *http.Request) {
 	var input struct {
-		Status string `json:"status"`
+		Status          string `json:"status"`
+		CurrentPassword string `json:"currentPassword"`
 	}
 	if err := decodeJSON(writer, request, &input); err != nil || !oneOf(input.Status, "active", "suspended", "deactivated") {
 		writeError(writer, http.StatusBadRequest, "invalid_status", "El estado de la organización no es válido.")
+		return
+	}
+	if !server.confirmOperator(writer, request, input.CurrentPassword) {
 		return
 	}
 	err := server.platform.SetTenantStatus(request.Context(), sessionFromContext(request.Context()).User, chi.URLParam(request, "tenantID"), input.Status)
@@ -151,10 +172,11 @@ func (server *Server) platformUsers(writer http.ResponseWriter, request *http.Re
 
 func (server *Server) createInvitation(writer http.ResponseWriter, request *http.Request) {
 	var input struct {
-		TenantID    string `json:"tenantId"`
-		Email       string `json:"email"`
-		DisplayName string `json:"displayName"`
-		Role        string `json:"role"`
+		TenantID        string `json:"tenantId"`
+		Email           string `json:"email"`
+		DisplayName     string `json:"displayName"`
+		Role            string `json:"role"`
+		CurrentPassword string `json:"currentPassword"`
 	}
 	if err := decodeJSON(writer, request, &input); err != nil {
 		writeError(writer, http.StatusBadRequest, "invalid_request", "La solicitud no tiene un formato válido.")
@@ -163,8 +185,11 @@ func (server *Server) createInvitation(writer http.ResponseWriter, request *http
 	input.Email = strings.ToLower(strings.TrimSpace(input.Email))
 	input.DisplayName = strings.TrimSpace(input.DisplayName)
 	address, emailErr := mail.ParseAddress(input.Email)
-	if emailErr != nil || strings.ToLower(address.Address) != input.Email || len(input.DisplayName) == 0 || len(input.DisplayName) > 160 || !oneOf(input.Role, "tenant_owner", "tenant_admin", "guardian") {
+	if !uuidPattern.MatchString(input.TenantID) || emailErr != nil || strings.ToLower(address.Address) != input.Email || len(input.DisplayName) == 0 || len(input.DisplayName) > 160 || !oneOf(input.Role, "tenant_owner", "tenant_admin", "guardian") {
 		writeError(writer, http.StatusBadRequest, "invalid_invitation", "Revisa el nombre, correo, organización y rol.")
+		return
+	}
+	if !server.confirmOperator(writer, request, input.CurrentPassword) {
 		return
 	}
 	plainToken, tokenHash, err := identity.NewSecret()
@@ -193,12 +218,39 @@ func (server *Server) createInvitation(writer http.ResponseWriter, request *http
 	writeJSON(writer, http.StatusCreated, response)
 }
 
+func (server *Server) revokeInvitation(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		CurrentPassword string `json:"currentPassword"`
+	}
+	if decodeJSON(w, r, &input) != nil {
+		writeError(w, 400, "invalid_request", "Revisa la solicitud.")
+		return
+	}
+	if !server.confirmOperator(w, r, input.CurrentPassword) {
+		return
+	}
+	err := server.platform.RevokeInvitation(r.Context(), sessionFromContext(r.Context()).User, chi.URLParam(r, "invitationID"))
+	if errors.Is(err, identity.ErrNotFound) {
+		writeError(w, 404, "invitation_not_pending", "Esta invitación ya no está pendiente. Actualiza la lista de usuarios.")
+		return
+	}
+	if err != nil {
+		server.internalError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (server *Server) setUserStatus(writer http.ResponseWriter, request *http.Request) {
 	var input struct {
-		Status string `json:"status"`
+		Status          string `json:"status"`
+		CurrentPassword string `json:"currentPassword"`
 	}
 	if err := decodeJSON(writer, request, &input); err != nil || !oneOf(input.Status, "active", "suspended", "deactivated") {
 		writeError(writer, http.StatusBadRequest, "invalid_status", "El estado del usuario no es válido.")
+		return
+	}
+	if !server.confirmOperator(writer, request, input.CurrentPassword) {
 		return
 	}
 	err := server.platform.SetUserStatus(request.Context(), sessionFromContext(request.Context()).User, chi.URLParam(request, "userID"), input.Status)
@@ -210,6 +262,16 @@ func (server *Server) setUserStatus(writer http.ResponseWriter, request *http.Re
 }
 
 func (server *Server) revokeUserSessions(writer http.ResponseWriter, request *http.Request) {
+	var input struct {
+		CurrentPassword string `json:"currentPassword"`
+	}
+	if err := decodeJSON(writer, request, &input); err != nil {
+		writeError(writer, http.StatusBadRequest, "invalid_request", "La solicitud no tiene un formato válido.")
+		return
+	}
+	if !server.confirmOperator(writer, request, input.CurrentPassword) {
+		return
+	}
 	count, err := server.platform.RevokeUserSessions(request.Context(), sessionFromContext(request.Context()).User, chi.URLParam(request, "userID"))
 	if err != nil {
 		server.writePlatformError(writer, request, err, "No se pudieron revocar las sesiones.")
@@ -220,10 +282,14 @@ func (server *Server) revokeUserSessions(writer http.ResponseWriter, request *ht
 
 func (server *Server) setMembershipRole(writer http.ResponseWriter, request *http.Request) {
 	var input struct {
-		Role string `json:"role"`
+		Role            string `json:"role"`
+		CurrentPassword string `json:"currentPassword"`
 	}
 	if err := decodeJSON(writer, request, &input); err != nil || !oneOf(input.Role, "tenant_owner", "tenant_admin", "guardian") {
 		writeError(writer, http.StatusBadRequest, "invalid_role", "El rol no es válido.")
+		return
+	}
+	if !server.confirmOperator(writer, request, input.CurrentPassword) {
 		return
 	}
 	err := server.platform.SetMembershipRole(
@@ -251,6 +317,8 @@ func (server *Server) platformAudit(writer http.ResponseWriter, request *http.Re
 
 func (server *Server) writePlatformError(writer http.ResponseWriter, request *http.Request, err error, conflictMessage string) {
 	switch {
+	case writeSubscriptionError(writer, err):
+		return
 	case errors.Is(err, identity.ErrNotFound):
 		writeError(writer, http.StatusNotFound, "not_found", "El recurso solicitado no existe.")
 	case errors.Is(err, identity.ErrConflict):

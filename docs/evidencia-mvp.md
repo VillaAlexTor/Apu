@@ -1,0 +1,160 @@
+# Evidencia de las pruebas del MVP
+
+La verificación se realizó en un entorno local con PostgreSQL 17 y 18, cuentas y
+familias sintéticas, Edge y emuladores de Android 8, 9, 11 y 15. Esta matriz
+distingue las comprobaciones locales de la aceptación en staging exigida
+por los [criterios del MVP](criterios-aceptacion.md).
+
+## Límites y horarios en laboratorio
+
+El 23 de diciembre de 2026 se probó la API 0.12.0 con PostgreSQL 17 y las
+migraciones hasta `00014`, el panel web y APU Familia 0.4.0 de depuración.
+Los resultados corresponden a cuentas y aplicaciones sintéticas.
+
+| Comprobación | Resultado |
+|---|---|
+| API | 129 casos y subcasos de Go con `-race`. Pasaron las comprobaciones de firma, caducidad, baja y reasignación del tutor, auditoría, rechazo de revisiones antiguas y escrituras simultáneas. `go vet`, Staticcheck, gosec y govulncheck sin hallazgos. |
+| Panel | TypeScript, ESLint, auditoría y compilación de producción correctos. Dos pruebas de Playwright en Edge con Compose. Se validaron la propuesta semanal, los errores de entrada, el envío, la sustitución y la retirada a 360 y 1280 píxeles. También pasaron la restauración y la purga con datos sintéticos. |
+| Android | 32 pruebas JVM aprobadas, incluidas 12 de [reglas y contadores](../android/app/src/test/java/app/apu/familia/limits/LimitTest.kt). [Verificación de ambos manifiestos](../android/scripts/verify-apks.sh) y de la firma v2 del APK de depuración. |
+| Android 11, API 30 | [Gestión de reglas y avisos](../android/app/src/androidTest/java/app/apu/familia/limits/LimitsTest.kt) con permiso concedido y denegado. El [recorrido con PostgreSQL](../android/app/src/androidTest/java/app/apu/familia/usage/UsageWorkflowTest.kt) probó la consulta firmada sin propuesta y con propuesta, la revisión sin guardado automático y el envío separado de informes. |
+| Paquete de pruebas | 19 situaciones simuladas de ADB y 9 de protección del emulador. Verificación de integridad y contenido del ZIP con 23 casos pendientes. Sin dispositivo físico conectado al repetir el diagnóstico en Windows. |
+
+Durante la prueba de edición, el reloj de Compose intentó medir la vista
+desde un hilo de entrada y salida mientras Android la dibujaba. Se pasó a
+`StandardTestDispatcher` en la instrumentación de límites y de informes
+para que las reanudaciones se planifiquen en el hilo de interfaz.
+Las [pruebas físicas](pruebas-ubicacion-android.md) siguen pendientes.
+
+## Verificación anterior de informes de uso
+
+El 23 de diciembre de 2026 se comprobó la API 0.11.0 con las migraciones
+hasta `00013` y la app Android 0.3.0. Los resultados describen el código de
+esa sesión. Para evaluar cambios posteriores hay que ejecutar de nuevo las
+pruebas correspondientes.
+
+| Comprobación | Resultado observado |
+|---|---|
+| Go 1.26.12 con PostgreSQL real de pruebas | 127 casos y subcasos aprobados con `go test -race -count=1 -json ./...`. La prueba que requiere el emulador se omitió en esa orden y se ejecutó aparte. |
+| Análisis de Go | `go vet`, Staticcheck, gosec y govulncheck sin hallazgos. |
+| Dashboard | ESLint, TypeScript, compilación de producción y `pnpm audit` aprobados. |
+| Navegador y recuperación | Playwright en Edge contra las imágenes de Compose, incluida la recuperación de contraseña local. La comprobación de restauración pasó en una base desechable. |
+| Contratos y repositorio | OpenAPI y actionlint aprobados. Gitleaks sin hallazgos en el contenido del árbol de trabajo revisado. |
+| Android | Veinte pruebas JVM aprobadas. Android Lint sin errores en ambas variantes y con quince avisos en cada una. En depuración corresponden a doce avisos de dependencias y tres recomendaciones de Kotlin. |
+| APK 0.3.0 | [Comprobación de los manifiestos finales](../android/scripts/verify-apks.sh) aprobada. Firma v2 válida en depuración. El permiso de tiempo de uso está ausente en la compilación de distribución sin firma. |
+
+### Resultados por versión de Android
+
+| Emulador | Permisos y acceso de uso | Instalación, interfaz y almacenamiento | Recorridos con PostgreSQL |
+|---|---|---|---|
+| Android 8, API 26 | 4 de 4. Se explica el requisito de Android 9 sin ofrecer ajustes de uso | 5 de 5 | No se ensayaron |
+| Android 9, API 28 | 5 de 5 | 5 de 5 | Uso y ubicación aprobados |
+| Android 11, API 30 | 5 de 5. Se comprueba además el descarte al pausar y volver a la aplicación | 5 de 5 | Uso y ubicación aprobados |
+| Android 15, API 35 | 6 de 6, incluida la denegación de notificaciones | 5 de 5 | Uso y ubicación aprobados |
+
+En total pasaron 46 ejecuciones instrumentadas en los cuatro emuladores.
+Son repeticiones de los mismos escenarios en distintos sistemas. El
+recorrido de uso y el de ubicación cuentan como una ejecución cada uno
+por sistema probado. En ambos se comprobó también el éxito del servidor Go.
+
+En Android 8 la comprobación inmediata del título de vinculación falló
+dos veces mientras se cerraba el teclado. Se verificó la transición en
+pantalla y se ajustó la prueba para esperar a que el título fuera visible
+antes de abrir la confirmación de desvinculación.
+
+Los emuladores funcionaron sin aceleración de hardware. En Android 15 el
+sistema reinició servicios y cerró un primer intento por falta de respuesta.
+Se desactivaron la telefonía y Bluetooth del emulador, se conectó su Wi-Fi
+virtual y se precompilaron los paquetes de prueba. Pasaron los seis casos
+de permisos, las cinco pruebas de instalación, interfaz y almacenamiento,
+el recorrido de tiempo de uso con la API y el de ubicación con pérdida
+de respuesta. Se repitió este último tras adaptar la sincronización
+por USB a redes sin Internet validado en la compilación local.
+La validación funcional no mide el rendimiento ni el consumo de batería
+en un teléfono físico.
+
+## Identidad, familias y acceso comercial
+
+| Qué se comprueba | Evidencia reproducible | Alcance |
+|---|---|---|
+| MFA, códigos de recuperación, sesiones, cambios de contraseña y permisos | [Pruebas de acceso](../backend/internal/httpapi/security_integration_test.go) y [HTTP](../backend/internal/httpapi/server_test.go) | Se rechazan credenciales antiguas. La [renovación](../backend/internal/httpapi/renewal_integration_test.go) conserva MFA, rota los secretos, impide renovar sesiones revocadas y revierte ante fallos de auditoría. |
+| Aislamiento por organización y asignación | [Familias](../backend/internal/httpapi/family_integration_test.go) | Incluye escrituras entre organizaciones, retirada de acceso, duplicados y reversión ante errores de auditoría. |
+| Reserva, caducidad, retirada y activación simultánea de invitaciones | [Invitaciones](../backend/internal/httpapi/invitation_integration_test.go) | Solo se admite una transición final por enlace. |
+| Límites, reducción de plan, gracia y revocación durante la pausa | [Suscripciones](../backend/internal/httpapi/subscription_integration_test.go) y [dispositivos](../backend/internal/httpapi/device_integration_test.go) | Se compite por la última plaza y se comprueba el aislamiento del historial de pruebas. |
+| Simulación, cancelación y permisos desde el navegador | [Recorrido Playwright](../dashboard/e2e/subscriptions.spec.ts) | Operador, propietario y tutor. Incluye rechazo de contraseña y retirada de permisos. Sin proveedor de cobro. |
+| Reintento simultáneo y pagos competidores | [Pruebas de concurrencia](../backend/internal/httpapi/payment_concurrency_integration_test.go) | Ocho reintentos del mismo evento producen una sola renovación. Entre ocho eventos distintos con la misma versión se acepta uno. |
+| Migración desde el esquema anterior | [Migración y rollback](../backend/internal/httpapi/migration_integration_test.go) | Conserva las familias incluso cuando se supera el plan de mayor capacidad. |
+
+## Instalación Android
+
+| Qué se comprueba | Evidencia reproducible |
+|---|---|
+| Formato, vencimiento, intentos, código de un solo uso y firma | [Validación](../backend/internal/device/device_test.go) e [integración HTTP](../backend/internal/httpapi/device_integration_test.go) |
+| Rechazo de una solicitud repetida y revocación desde el panel | [Cliente de pruebas](../dashboard/e2e/installation.ts) y [pruebas con PostgreSQL](../backend/internal/httpapi/device_integration_test.go) |
+| Confirmación explícita, doble pulsación y recuperación después de un corte | [Pruebas JVM](../android/app/src/test/java/app/apu/familia/pairing/) |
+| Clave local no exportable, reapertura, firma y borrado | [Prueba de Keystore](../android/app/src/androidTest/java/app/apu/familia/data/PhoneInstallationTest.kt) |
+| Código manual, aceptación, cancelación y desvinculación | [Prueba de Compose](../android/app/src/androidTest/java/app/apu/familia/ui/PairingScreenTest.kt) y [recorrido contra la API](../android/README.md#probar-con-el-servidor-local) |
+
+En el emulador, la vinculación con el servidor local creó una sola instalación,
+la reapertura recuperó su estado y la desvinculación liberó la plaza. Queda
+pendiente repetirlo en un teléfono físico. Las pruebas instrumentadas usan
+datos sintéticos y se ejecutan aparte del trabajo de compilación de CI.
+
+## Ubicación, mapa y geocercas
+
+| Qué se comprueba | Evidencia reproducible |
+|---|---|
+| Límites del lote, fechas, duplicados y aislamiento del cifrado | [Muestras](../backend/internal/location/batch_test.go) y [zonas](../backend/internal/location/fence_test.go) |
+| Permisos, lotes firmados, paginación, filtro diario, WebSocket y retirada de acceso | [Integración HTTP con PostgreSQL](../backend/internal/httpapi/location_integration_test.go) |
+| Permiso separado, notificación, almacenamiento, envío y retirada con respuesta perdida | [Prueba Android](../android/app/src/androidTest/java/app/apu/familia/location/EmulatorRoundTripTest.kt) y [servidor de pruebas](../backend/internal/httpapi/android_integration_test.go) |
+| Mapa, marcador centrado, historial, zonas y avisos | [Navegador con datos sintéticos](../dashboard/e2e/subscriptions.spec.ts) |
+| Restauración de 35 muestras y dos comprobantes y eliminación tras simular caducidad | [Flujo de Compose](../dashboard/e2e/compose.mjs) |
+| Actualización desde la versión 9 con un permiso pendiente y otro cerrado, retroceso a la 8 y reaplicación | [Migraciones](../backend/internal/database/location_migrations_test.go) |
+
+En el recorrido integrado los permisos de Android se concedieron por ADB.
+Se introdujo una posición sintética en el servicio de la aplicación.
+Se comprobó el cierre desde la acción de la notificación. Los diálogos del
+sistema y la recepción real del GPS requieren pruebas manuales adicionales.
+La variante `assembleRelease` compiló sin firma. El APK de depuración está
+limitado al entorno de pruebas. Consulta la [lista de validación física](pruebas-ubicacion-android.md).
+
+## Tiempo de uso en laboratorio
+
+| Qué se comprueba | Evidencia reproducible |
+|---|---|
+| Día de Bolivia, apagado y reinicio, intervalos incompletos, uso simultáneo, filtros de etiquetas y meta diaria | [Pruebas JVM](../android/app/src/test/java/app/apu/familia/usage/ScreenSummaryTest.kt) |
+| Permisos de ubicación, aproximación y notificaciones | [Matriz de permisos](../android/app/src/androidTest/java/app/apu/familia/location/PermissionMatrixTest.kt) |
+| Acceso de uso concedido o denegado, vista privada, descarte, lectura opcional de batería y red | [Prueba de interfaz](../android/app/src/androidTest/java/app/apu/familia/usage/UsageAccessTest.kt) |
+| Meta local, vista previa sin transmisión, envío explícito, cancelación del borrado y retirada real | [Recorrido de Android y PostgreSQL](../android/app/src/androidTest/java/app/apu/familia/usage/UsageWorkflowTest.kt) |
+| Firma, cifrado, acceso de tutores, repetición, concurrencia, auditoría, borrado y caducidad | [Pruebas HTTP](../backend/internal/httpapi/usage_integration_test.go) y [esquema](../backend/internal/device/usage_test.go) |
+| Totales con cobertura parcial, cambios en directo, pérdida de conexión, borrado durante el corte y selección entre dos equipos | [Playwright en Edge](../dashboard/e2e/subscriptions.spec.ts) a 360 y 1280 píxeles |
+| Restauración de informes cifrados, borrado por retención y reversión a la versión 12 | [Restauración](../backend/scripts/verify-restore.sh) y [migraciones](../backend/internal/database/location_migrations_test.go) |
+| Equipo ausente, sin autorizar, emulado, ambiguo, perfil activo y comparación del APK | [19 escenarios simulados de diagnóstico USB](../android/scripts/tests/PhonePreflight.Tests.ps1). ADB en Windows indicó `NoDevice`. |
+| Exclusión de teléfonos y resultados incompletos del guion de emulación | [9 escenarios simulados](../android/scripts/tests/EmulatorGuard.Tests.sh) |
+| Contenido del ZIP y comprobación del APK | [Prueba del paquete](../android/scripts/tests/PhoneKit.Tests.ps1). La hoja de laboratorio se entrega con resultados en blanco y estado pendiente. |
+
+Consulta el [contrato y análisis de amenazas](api/tiempo-de-uso.md). El
+ensayo no acredita consumo real, compatibilidad con las restricciones de
+cada fabricante ni aceptación para su distribución.
+
+## Operación
+
+| Qué se comprueba | Evidencia reproducible |
+|---|---|
+| Configuración de los entornos | [Pruebas de arranque](../backend/cmd/apu-api/main_test.go) |
+| Correlación de solicitudes y omisión de datos sensibles en errores | [Pruebas de registro](../backend/internal/httpapi/observability_test.go) |
+| Retirada por lotes de credenciales vencidas | [Pruebas de mantenimiento](../backend/internal/httpapi/maintenance_integration_test.go) |
+| Restauración, enlaces revocados e integridad entre organizaciones | [Verificación de restauración](../backend/scripts/verify-restore.sh) desde [Compose temporal](../dashboard/e2e/compose.mjs) |
+| Compilación y controles automáticos | [Definición del flujo de GitHub Actions](../.github/workflows/quality.yml) y [guía de ejecución local](guia-desarrollo.md) |
+
+La definición del flujo no acredita por sí misma una ejecución remota.
+Las pruebas locales de restauración usan una base separada y no demuestran
+la existencia de copias externas ni un tiempo de recuperación en producción.
+
+## Pendiente antes de aceptar el MVP
+
+Quedan las pruebas en staging y en hardware físico con permisos denegados,
+ubicación aproximada, consumo de batería, desconexiones prolongadas y
+restricciones del fabricante. También quedan las revisiones de seguridad,
+privacidad, recuperación de claves y distribución. El mapa incorpora capas
+urbanas locales de Bolivia. El WebSocket solo distribuye avisos dentro
+de una instancia de API. No se han activado cobros ni comandos remotos.

@@ -5,6 +5,7 @@ deben modelarse desde el inicio para impedir que un cliente exceda su plan.
 
 | Capacidad | Básico | Familiar | Profesional |
 |---|---:|---:|---:|
+| Familias | 1 | 5 | 20 |
 | Usuarios del tenant | 1 | 5 | 20 |
 | Dispositivos | 2 | 10 | 50 |
 | Historial de ubicación | 7 días | 30 días | 90 días |
@@ -13,7 +14,12 @@ deben modelarse desde el inicio para impedir que un cliente exceda su plan.
 | API/WebSocket | sí | sí | sí |
 | Módulos sensibles | sujeto a aprobación | sujeto a aprobación | sujeto a aprobación |
 
-Estos nombres y límites son una propuesta, no una tarifa publicada.
+La API aplica los límites de usuarios, familias, dispositivos y geocercas
+por organización. Las zonas requieren autorización explícita en Android.
+Reducir el plan acorta el historial de permisos anteriores. Ampliarlo solo
+mejora la retención de las nuevas solicitudes.
+No hay precios publicados. El plan Básico admite una única membresía, incluido
+el propietario. Para invitar a un tutor adicional se necesita otro plan.
 
 ## Reglas de capacidad
 

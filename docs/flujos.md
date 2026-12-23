@@ -12,14 +12,14 @@ Errores: credenciales inválidas, cuenta inactiva o rate limit.
 
 ## 2. Emparejamiento
 
-1. El tutor solicita un código.
+1. El tutor asignado o la administración del cliente solicita un código.
 2. El backend guarda el hash, expiración e intentos permitidos.
 3. El panel muestra texto y QR.
-4. Android escanea o introduce el código.
-5. Android muestra los módulos y el consentimiento.
-6. Android genera la clave en Keystore.
-7. Android confirma con código, clave pública y versión de aplicación.
-8. El backend valida, crea el dispositivo y activa solo módulos consentidos.
+4. La persona escribe o pega el código en Android, sin usar la cámara.
+5. Comprueba la organización y la familia, elige un alias y acepta el vínculo.
+6. Android genera la clave en Keystore y conserva el identificador local.
+7. Android confirma con código, clave pública, firma y versión de aplicación.
+8. El backend valida y crea la instalación con todos los módulos desactivados.
 9. El código se invalida y se audita el resultado.
 
 Un código expirado, usado previamente o excedido en intentos no puede vincular
@@ -27,40 +27,44 @@ un dispositivo.
 
 ## 3. Activación de ubicación
 
-1. El tutor activa el módulo desde el panel.
-2. Android recibe la configuración y muestra la explicación del permiso.
-3. El menor/tutor presente concede el permiso del sistema.
-4. Android inicia el foreground service visible.
-5. El estado pasa a `active`.
-6. Si el permiso es rechazado, el módulo queda en `pending_permission` o `error`.
+1. El tutor asignado o la administración del cliente solicita la ubicación.
+2. En el teléfono, **Comprobar vínculo** muestra los destinatarios y la retención.
+3. La persona puede rechazar la solicitud o aceptar, con zonas opcionales.
+4. Android exige el permiso de ubicación y notificaciones visibles. Si se
+   deniegan, la solicitud sigue pendiente y no se inicia la captura.
+5. La app firma la decisión, verifica el estado e inicia un servicio visible.
+6. **Detener** interrumpe la captura y solicita el cierre del permiso. Al
+   confirmarse, el panel pierde el historial y se eliminan zonas y avisos.
 
 ## 4. Sincronización
 
 1. El recolector crea una muestra con `event_id`.
 2. Room la guarda en la cola cifrada.
-3. WorkManager agrupa muestras bajo límites de tamaño y antigüedad.
+3. WorkManager revalida la autorización y procesa los lotes pendientes.
 4. El cliente envía el lote con `Idempotency-Key`.
 5. El backend autentica, verifica firma, valida rangos y persiste.
 6. Las muestras aceptadas se eliminan de la cola local.
-7. Duplicados se consideran confirmados; errores permanentes se muestran.
-8. Errores transitorios se reintentan con backoff.
+7. El mismo lote se confirma una vez. Si cambia el contenido, se rechaza.
+8. Los errores transitorios se reintentan con esperas crecientes. Tras una
+   hora sin poder verificar el permiso, se detiene la captura.
 
 ## 5. Consulta del historial
 
-1. El panel solicita un rango acotado.
-2. El backend resuelve la familia del tutor.
-3. Verifica pertenencia del dispositivo.
-4. Registra la lectura en auditoría.
-5. Descifra solo los campos necesarios.
-6. Devuelve una página con cursor.
+1. El panel solicita una página acotada del [historial](api/ubicacion.md).
+2. El backend resuelve la familia y verifica rol, dispositivo, plan y permiso.
+3. Descifra solo los campos necesarios dentro del plazo permitido.
+4. Registra la lectura en auditoría antes de devolver la página con su cursor.
+5. Un aviso WebSocket indica que hay cambios. La nueva consulta repite las
+   comprobaciones de acceso. La primera página incluye zonas y avisos vigentes.
 
 ## 6. Revocación
 
-1. El tutor confirma la revocación.
-2. El backend revoca credenciales, comandos pendientes y sesiones del dispositivo.
-3. Android recibe la orden cuando vuelva a conectarse.
-4. La app borra cola y datos locales, y detiene recolectores.
-5. El backend programa la eliminación según retención.
+1. La administración confirma la desvinculación o el teléfono la solicita.
+2. El backend invalida la clave pública, cierra el permiso y elimina las zonas.
+3. Android comprueba el vínculo en la próxima sincronización. Una revocación
+   en el panel no supone que el teléfono desconectado reciba un aviso inmediato.
+4. La app detiene la captura y limpia la cola. El historial ya no se puede leer.
+5. El mantenimiento elimina las muestras según su retención.
 
 ## 7. Recuperación ante fallos
 

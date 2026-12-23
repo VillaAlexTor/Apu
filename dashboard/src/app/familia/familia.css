@@ -1,0 +1,75 @@
+.guardian-view {
+  width: min(100%, 73rem);
+  margin-inline: auto;
+}
+
+.guardian-detail > header {
+  padding: 2.75rem 2rem 2.25rem;
+  border-bottom: 1px solid var(--line);
+  background:
+    linear-gradient(90deg, var(--paper) 0%, rgba(243,235,216,.94) 34%, rgba(243,235,216,.64) 70%, rgba(243,235,216,.12)),
+    url("/assets/apu-topographic-field.webp") left 57% / cover;
+}
+.guardian-detail > header h2 {
+  width: min(95%, 28ch);
+  font-size: 2rem;
+  line-height: 1.12;
+  letter-spacing: -.035em;
+}
+.guardian-detail > header p, .guardian-detail dt {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  line-height: 1.4;
+  color: var(--ink);
+}
+.guardian-detail > header p {
+  margin-top: .7rem;
+  width: min(90%, 54ch);
+  font-size: .98rem;
+  font-weight: 540;
+}
+.guardian-detail dl { margin: 0; padding: .4rem 2rem; }
+.guardian-detail dl > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem;
+  padding: 1.25rem 0;
+}
+.guardian-detail dl > div + div { border-top: 1px solid var(--admin-rule); }
+.guardian-detail dt { color: var(--admin-muted); }
+.guardian-detail dd { margin: 0; text-align: right; font-weight: 590; }
+.guardian-detail h3 { margin: 0 0 .4rem; font-size: 1.06rem; font-weight: 650; line-height: 1.3; }
+.guardian-empty p { line-height: 1.5; color: var(--admin-muted); }
+.guardian-empty {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: .9rem;
+  padding: 3rem 1.25rem;
+  background: rgba(250,245,233,.86);
+  border: 1px solid var(--line);
+  text-align: center;
+}
+.guardian-empty p { max-width: 50ch; }
+.guardian-empty > svg { width: 2.15rem; height: 2.15rem; }
+@media (max-width: 960px) {
+  .guardian-detail > header, .guardian-detail dl { padding-inline: 1.25rem; }
+}
+@media (max-width: 800px) {
+  .guardian-view .admin-families ul {
+    max-height: calc(12rem + 4px);
+    scroll-snap-type: y proximity;
+  }
+  .guardian-view .admin-families li { scroll-snap-align: start; }
+}
+@media (max-width: 570px) {
+  .guardian-view .admin-title h1 { font-size: 1.65rem; }
+  .guardian-view .admin-title .admin-button { padding-inline: .7rem; }
+  .guardian-detail > header { padding-block: 1.5rem; }
+  .guardian-detail > header h2 { font-size: 1.55rem; }
+  .guardian-detail dl > div { display: grid; gap: .35rem; padding-block: .9rem; }
+  .guardian-detail dt { font-size: .9rem; }
+  .guardian-detail dd { text-align: left; padding-left: 1.7rem; }
+}

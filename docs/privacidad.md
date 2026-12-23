@@ -11,8 +11,11 @@ la revisión legal y de seguridad.
 |---|---|---|---|
 | Email y cuenta del tutor | alta | autenticación y familia | mientras exista la cuenta |
 | Identidad técnica del dispositivo | alta | emparejamiento y sincronización | mientras esté vinculado |
-| Coordenadas | muy alta | mapa, historial y geocercas | 7 días por defecto |
-| Estado de batería/conectividad | media | diagnóstico y panel | 7 días |
+| Coordenadas | muy alta | mapa, historial y geocercas | 7, 30 o 90 días como máximo según el plan |
+| Círculos y nombres de zonas | muy alta | detectar entradas y salidas | hasta eliminar la zona o cerrar el permiso |
+| Avisos de zona | muy alta | consultar entradas y salidas | caducan con su muestra o con la zona |
+| Total diario y hasta cinco nombres visibles opcionales | alta | Informe manual de pruebas | Hoy y los seis días anteriores en Bolivia |
+| Estado de batería y conexión | media | Lectura opcional al preparar el informe de hoy | Mismo plazo que su informe |
 | Auditoría | alta | seguridad y responsabilidad | 90 días, sujeto a revisión |
 | Tokens y secretos | crítica | autenticación/integraciones | nunca en logs; rotación |
 
@@ -24,6 +27,15 @@ Los mensajes no forman parte del MVP y no deben añadirse a este esquema sin una
 decisión específica.
 
 ## 2. Recolección y consentimiento
+
+El [ensayo local de tiempo de uso](api/tiempo-de-uso.md) usa autorización por
+informe y un permiso independiente en Android. Una vista previa se calcula
+al solicitarla. Los [límites por aplicación](api/limites-horarios.md) con
+minutos activos también consultan eventos al abrir la lista de reglas o al
+activar los avisos locales. La notificación permite detenerlos. Los descansos
+sin presupuesto funcionan sin ese permiso. El panel no puede iniciar la
+lectura ni conocer las aplicaciones elegidas para los límites. Revocar el
+permiso del sistema conserva los informes que ya se compartieron.
 
 - El onboarding explica qué se recoge, para qué, durante cuánto tiempo y quién
   puede verlo.
@@ -41,7 +53,9 @@ decisión específica.
 - El backend no confía en IDs enviados por el cliente.
 - Toda lectura de ubicación queda auditada con actor, dispositivo, rango de
   tiempo y resultado.
-- Soporte y administradores no reciben acceso operativo a coordenadas descifradas.
+- Los tutores asignados y quienes administran la organización cliente
+  pueden consultar las ubicaciones compartidas. Soporte y los operadores
+  de plataforma quedan excluidos de estas lecturas.
 - Las respuestas omiten datos no necesarios para la pantalla solicitante.
 
 ## 4. Retención y eliminación

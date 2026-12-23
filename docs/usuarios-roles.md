@@ -17,7 +17,10 @@ se gestionan en el dispositivo y en la configuración de módulos.
 ## Reglas
 
 - Un usuario puede pertenecer a uno o más tenants, con roles independientes.
-- Un usuario solo ve familias explícitamente asignadas dentro de su tenant.
+- Un tutor solo ve familias explícitamente asignadas dentro de su tenant.
+- Los propietarios y administradores del cliente gestionan los nombres y los
+  vínculos de las familias de su organización. Las cuentas de plataforma quedan
+  excluidas de estas rutas, incluso si también tienen una membresía de cliente.
 - `tenant_owner` puede transferir propiedad o cancelar la suscripción.
 - `tenant_admin` no puede cambiar facturación ni elevar su propio rol.
 - `support_agent` nunca obtiene acceso implícito a coordenadas descifradas.
@@ -28,7 +31,16 @@ se gestionan en el dispositivo y en la configuración de módulos.
 
 `invited → active → suspended → deactivated`
 
-Las invitaciones expiran, son de un solo uso y no revelan si un email ya existe.
+Las invitaciones expiran a las 72 horas y son de un solo uso. Una invitación
+vigente reserva una plaza e impide generar un segundo enlace para el mismo
+correo. Cuando caduca, la plaza queda libre y el operador puede volver a invitar.
+En **Usuarios** de `/platform` también puede retirar una invitación pendiente
+con su contraseña. La retirada queda auditada, libera el cupo al instante
+e impide activar el enlace original. Al volver a invitar se puede corregir el
+nombre de la cuenta sin activar. Se conserva el nombre de una cuenta activa
+cuando se incorpora a otra organización.
+La activación se limita a la organización del enlace. Si la cuenta ya está
+activa, el operador puede asignarla a otra organización sin cambiar su contraseña.
 Desactivar un usuario revoca sus sesiones, pero no elimina la auditoría histórica.
 
 ## Autenticación

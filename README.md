@@ -27,10 +27,9 @@ administrar usuarios, familias y dispositivos desde un panel web.
 15. [Contribuir](#-contribuir)
 16. [Licencia](#-licencia)
 
-La documentación técnica y comercial previa al desarrollo se encuentra en
-[`docs/`](docs/). El índice y la fuente de verdad de cada tema están en
-[`docs/README.md`](docs/README.md). Las carpetas de aplicaciones mostradas más
-abajo son estructura prevista mientras el repositorio continúa en planificación.
+El [índice de documentación](docs/README.md) reúne los contratos técnicos y
+las decisiones comerciales. El backend y el panel web se pueden ejecutar
+[con Docker](docs/docker.md). La [app Android](android/README.md) permite vincular un teléfono de prueba por código.
 
 ---
 
@@ -38,7 +37,7 @@ abajo son estructura prevista mientras el repositorio continúa en planificació
 
 | Principio | Qué significa en la práctica |
 |---|---|
-| **Transparencia** | Icono que se puede cambiar, no hay sospechas de que la aplicacion esta funcionando, ocultamiendo para que el menor no la pueda desistalar. **Existe modo oculto y posible modo camuflaje.** |
+| **Transparencia** | APU se identifica con su icono y nombre. La persona que usa el teléfono puede revisar o finalizar el vínculo desde la app. |
 | **Conocimiento del menor** | El primer arranque muestra una pantalla clara con lo que se monitorea. El menor puede ver en su propia app qué datos se van a compartir. |
 | **Minimización de datos** | Se recolecta lo necesario para cada función activada. Posibles cambios a futuro |
 | **Control del tutor, con límites** | El tutor decide qué módulos activar. |
@@ -50,21 +49,37 @@ abajo son estructura prevista mientras el repositorio continúa en planificació
 ## 🚀 Funcionalidades y roadmap
 
 ### Fase 1 — MVP: emparejamiento y ubicación
-- [ ] Registro y login de tutores
-- [ ] Emparejamiento por código/QR entre panel y celular
-- [ ] Ubicación en tiempo real (foreground service)
-- [ ] Historial de ubicaciones con retención configurable
-- [ ] Zonas seguras (geofencing): casa, colegio, universidad (Configuradas por el tutor)
+- [x] Activación por invitación e inicio de sesión de tutores
+- [x] API de familias y asignación de tutores
+- [x] Gestión de familias y tutores en el panel del cliente
+- [x] Consulta de familias asignadas en el panel del tutor
+- [x] Planes comerciales, control de cupos y pagos simulados
+- [x] Código y QR en el panel, API de emparejamiento y revocación
+- [x] Cliente Android con código manual, consentimiento y claves en Keystore
+- [x] Ubicación iniciada desde Android con notificación visible y botón de parada
+- [x] Historial paginado con retención según permiso y plan
+- [x] Zonas de aviso con aceptación independiente y eventos de entrada y salida
 
-### Fase 2 — Tiempo de uso
-- [ ] Estadísticas de uso por aplicación (`UsageStatsManager`)
-- [ ] Tiempo total de pantalla diario y semanal
-- [ ] Reportes en el panel (gráficos por día/semana)
-- [ ] Estado del dispositivo: batería, conectividad
+Consulta la [guía del mapa y la ubicación](docs/api/ubicacion.md) para habilitar
+el módulo localmente. Las pruebas del MVP utilizan datos sintéticos.
+
+### Tiempo de uso en pruebas locales
+
+El [ensayo de tiempo de uso](docs/api/tiempo-de-uso.md) requiere Android 9
+o posterior y la versión de depuración.
+
+- [x] Vista previa y envío manual del total diario
+- [x] Desglose opcional de hasta cinco aplicaciones visibles
+- [x] Resumen semanal de los días compartidos en `/familia` y `/admin`
+- [x] Lectura opcional de batería y conexión al preparar el informe de hoy
+- [x] Meta diaria voluntaria guardada solo en el teléfono
+- [x] [Límites por aplicación y descansos por día de la semana](docs/api/limites-horarios.md) con avisos locales
+- [x] Propuestas desde `/admin` y `/familia` mediante código o envío temporal para revisión en Android
+- [x] [Diagnóstico USB y paquete de laboratorio](docs/pruebas-ubicacion-android.md)
+- [ ] Verificar consumo y permisos en hardware y revisar la distribución
 
 ### Fase 3 — Límites y filtrado
-- [ ] Límites de tiempo por app y por categoría
-- [ ] Horarios (ej. "sin celular de 22:00 a 06:00")
+- [ ] Presupuestos por categoría y revisión de los avisos en equipos físicos
 - [ ] Bloqueo remoto de apps (comando vía FCM)
 - [ ] Filtro web por DNS mediante `VpnService` local
 - [ ] Solicitudes del menor: "pedir más tiempo" → aprobación del tutor
@@ -129,7 +144,7 @@ abajo son estructura prevista mientras el repositorio continúa en planificació
 apu/
 ├── README.md
 ├── LICENSE
-├── docker-compose.yml
+├── compose.yaml
 ├── docs/
 │   ├── arquitectura.md
 │   ├── arquitectura-saas.md   # Modelo multiusuario y multi-tenant
@@ -182,7 +197,7 @@ apu/
 │   └── package.json
 ├── android/                      # Kotlin
 │   ├── app/
-│   │   └── src/main/java/bo/apu/child/
+│   │   └── src/main/java/app/apu/familia/
 │   └── build.gradle.kts
 └── tools/                        # Python: scripts auxiliares
 ```
@@ -191,41 +206,18 @@ apu/
 
 ## 🗄️ Modelo de datos
 
-Esquema inicial (simplificado):
+La identidad, las membresías, las familias, las suscripciones y la auditoría están definidas en
+las [migraciones de PostgreSQL](backend/internal/database/migrations/).
+Un tutor utiliza una cuenta de `users` con el rol `guardian` en `tenant_users`.
+La tabla `family_guardians` vincula esa membresía con una familia de la misma
+organización. Ver [modelo de familias](docs/base-datos.md#familias-y-tutores).
+
+El [emparejamiento](docs/api/emparejamiento.md) usa `pairing_codes`, `devices`
+y `device_nonces`. La [migración de dispositivos](backend/internal/database/migrations/00006_pairing.sql)
+define las claves, el consentimiento y la revocación. El siguiente esquema
+ilustra módulos futuros que aún no se han migrado.
 
 ```sql
--- Tutores (padres/madres/tutores legales)
-CREATE TABLE guardians (
-    id            UUID PRIMARY KEY,
-    email         TEXT UNIQUE NOT NULL,
-    password_hash TEXT NOT NULL,           -- argon2id
-    created_at    TIMESTAMPTZ DEFAULT now()
-);
-
--- Familias (permite varios tutores y varios hijos)
-CREATE TABLE families (
-    id         UUID PRIMARY KEY,
-    name       TEXT NOT NULL,
-    created_at TIMESTAMPTZ DEFAULT now()
-);
-
-CREATE TABLE family_guardians (
-    family_id   UUID REFERENCES families(id),
-    guardian_id UUID REFERENCES guardians(id),
-    PRIMARY KEY (family_id, guardian_id)
-);
-
--- Dispositivos de los menores
-CREATE TABLE devices (
-    id            UUID PRIMARY KEY,
-    family_id     UUID REFERENCES families(id),
-    child_alias   TEXT NOT NULL,
-    fcm_token     TEXT,
-    public_key    BYTEA NOT NULL,          -- clave del dispositivo
-    paired_at     TIMESTAMPTZ DEFAULT now(),
-    last_seen_at  TIMESTAMPTZ
-);
-
 -- Módulos activos (lo que el menor puede ver que está activo)
 CREATE TABLE device_modules (
     device_id  UUID REFERENCES devices(id),
@@ -244,13 +236,15 @@ CREATE TABLE locations (
     recorded_at TIMESTAMPTZ NOT NULL
 );
 
-CREATE TABLE app_usage (
-    id          BIGSERIAL PRIMARY KEY,
-    device_id   UUID REFERENCES devices(id),
-    package     TEXT NOT NULL,
-    seconds     INTEGER NOT NULL,
-    day         DATE NOT NULL,
-    UNIQUE (device_id, package, day)
+CREATE TABLE usage_reports (
+    device_id UUID NOT NULL REFERENCES devices(id),
+    day DATE NOT NULL,
+    report_id UUID NOT NULL,
+    consent_version TEXT NOT NULL,
+    shared_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    ciphertext BYTEA NOT NULL,
+    PRIMARY KEY (device_id, day),
+    UNIQUE (device_id, report_id)
 );
 
 CREATE TABLE rules (
@@ -259,14 +253,6 @@ CREATE TABLE rules (
     type       TEXT NOT NULL,              -- app_limit | schedule | geofence | web_block
     payload    JSONB NOT NULL,
     active     BOOLEAN DEFAULT true
-);
-
-CREATE TABLE audit_log (                   -- quién consultó qué y cuándo
-    id          BIGSERIAL PRIMARY KEY,
-    guardian_id UUID REFERENCES guardians(id),
-    device_id   UUID REFERENCES devices(id),
-    action      TEXT NOT NULL,
-    at          TIMESTAMPTZ DEFAULT now()
 );
 ```
 
@@ -292,14 +278,30 @@ Base: `https://<host>/api/v1`
 | `GET` | `/platform/users` | Lista usuarios, roles y sesiones (platform admin) |
 | `POST` | `/platform/invitations` | Invita o asigna usuarios (platform admin) |
 | `GET` | `/platform/audit` | Consulta auditoría operacional (platform admin) |
-| `POST` | `/pairing/code` | Genera código de emparejamiento (TTL corto) |
-| `POST` | `/pairing/confirm` | La app hija confirma el código y registra su clave pública |
-| `GET`  | `/devices` | Lista dispositivos de la familia |
+| `GET/PATCH` | `/platform/tenants/{tenantId}/subscription` | Consulta o gestiona el plan |
+| `POST` | `/platform/tenants/{tenantId}/subscription/simulate` | Simula un pago en local/test |
+| `GET` | `/tenants/{tenantId}/subscription` | Plan y consumo del cliente |
+| `POST` | `/tenants/{tenantId}/subscription/cancel` | Cancela al fin del periodo |
+| `GET/POST` | `/tenants/{tenantId}/families` | Lista o crea familias |
+| `GET/PATCH` | `/tenants/{tenantId}/families/{familyId}` | Consulta o renombra una familia |
+| `GET` | `/tenants/{tenantId}/guardians` | Lista tutores disponibles |
+| `GET` | `/tenants/{tenantId}/families/{familyId}/guardians` | Lista tutores vinculados |
+| `PUT/DELETE` | `/tenants/{tenantId}/families/{familyId}/guardians/{userId}` | Asigna o desvincula un tutor |
+
+Consulta los [permisos y ejemplos de familias](docs/api/README.md#familias-y-tutores).
+Las rutas de [emparejamiento y revocación](docs/api/emparejamiento.md) también
+están disponibles. El [contrato de ubicación](docs/api/ubicacion.md) incluye
+consentimiento, lotes firmados, historial, zonas y actualizaciones por
+WebSocket. El [ensayo de tiempo de uso](docs/api/tiempo-de-uso.md) añade
+`POST /devices/{deviceId}/usage` y `POST /devices/{deviceId}/usage/erase`.
+Los miembros autorizados consultan
+`GET /tenants/{tenantId}/families/{familyId}/devices/{deviceId}/usage`.
+
+Las siguientes rutas están en planificación.
+
+| Método | Ruta | Descripción |
+|---|---|---|
 | `PUT`  | `/devices/:id/modules` | Activa/desactiva módulos |
-| `POST` | `/devices/:id/locations` | La app hija envía ubicaciones (lote) |
-| `GET`  | `/devices/:id/locations` | Historial de ubicaciones |
-| `POST` | `/devices/:id/usage` | La app hija envía uso por app |
-| `GET`  | `/devices/:id/usage` | Reporte de uso |
 | `GET/POST/DELETE` | `/devices/:id/rules` | CRUD de reglas |
 | `POST` | `/devices/:id/commands` | Envía comando (bloquear, pedir ubicación) |
 | `WS`   | `/ws` | Actualizaciones en tiempo real para el panel |
@@ -308,12 +310,13 @@ Base: `https://<host>/api/v1`
 
 ## 🔗 Flujo de emparejamiento
 
-1. El tutor inicia sesión en el panel y pulsa **"Añadir dispositivo"**.
-2. El backend genera un código de un solo uso (ej. 8 caracteres) con **TTL de 5 minutos**, mostrado como texto y QR.
-3. En el celular de la hija se abre APU y se escanea el QR o se escribe el código.
-4. La app muestra **la pantalla de consentimiento**: qué módulos se activarán y qué datos se comparten. El menor (con su tutor presente) la acepta.
-5. La app genera un par de claves en el **Android Keystore**, envía la clave pública y recibe un token ligado al dispositivo.
-6. Aparece la notificación permanente de APU y el dispositivo queda vinculado.
+1. En `/familia` o `/admin` selecciona una familia y pulsa **Generar código**.
+2. El panel muestra un QR y un código de 16 caracteres válido durante cinco minutos. Puedes invalidarlo antes de que venza.
+3. En Android, escribe o pega el código y pulsa **Revisar vínculo**. Comprueba la organización y la familia, elige un alias, marca la aceptación y pulsa **Vincular teléfono**. Puedes cancelar sin registrar el teléfono.
+4. El vínculo se crea sin módulos activos. La administración puede revocarlo con su contraseña. La instalación también puede desvincularse.
+
+La prueba de navegador simula la instalación. La [app Android](android/README.md)
+usa Keystore y entrada manual. No solicita acceso a la cámara.
 
 ---
 
@@ -336,7 +339,7 @@ Esta es la función más sensible del proyecto y se trata con reglas propias.
 ## 🔐 Seguridad y privacidad
 
 **Comunicación**
-- TLS 1.2+ obligatorio, con *certificate pinning* en la app Android.
+- En Android, HTTPS con validación del sistema. Solo la variante de depuración admite HTTP en `127.0.0.1` para el servidor local.
 - Sesiones opacas de vida limitada, revocables y almacenadas únicamente como hash; cookies `HttpOnly`, `Secure` en producción y protección CSRF.
 
 **Autenticación**
@@ -345,7 +348,7 @@ Esta es la función más sensible del proyecto y se trata con reglas propias.
   `tenant_admin`; `guardian` no lo requiere en este corte.
 - Recuperación con respuesta uniforme y token de un solo uso; restablecer o
   cambiar la contraseña revoca todas las sesiones.
-- Claves de dispositivo en **Android Keystore**; las peticiones de la app hija se firman.
+- Claves de dispositivo en **Android Keystore**; la app firma la confirmación, la consulta de estado y la desvinculación.
 
 **Datos**
 - Cifrado en reposo (disco) y **cifrado a nivel de campo** para ubicaciones y mensajes.
@@ -369,7 +372,7 @@ Esta es la función más sensible del proyecto y se trata con reglas propias.
 ## 🛠️ Instalación y desarrollo
 
 ### Requisitos
-- Go 1.26.11+
+- Go 1.26.12+
 - Node.js 24 LTS y pnpm 10
 - PostgreSQL 18
 - Android Studio (Koala o superior), JDK 17
@@ -396,7 +399,13 @@ Al iniciar, el backend ejecuta las migraciones pendientes y expone autenticació
 por sesión. No existe registro público: el primer administrador se crea con el
 comando documentado en `docs/docker.md`. El dashboard `/platform` permite
 crear organizaciones, invitar usuarios, asignar roles, controlar estados,
-revocar sesiones y consultar auditoría.
+revocar sesiones, consultar auditoría y gestionar suscripciones. El simulador
+se habilita en Compose local y solo admite operaciones ficticias.
+
+El mapa en `/familia` y `/admin` requiere una clave independiente
+`APU_FIELD_ENCRYPTION_KEY`. Sigue la [guía de configuración](docs/api/ubicacion.md)
+antes del arranque y revisa la [limpieza periódica opcional](docs/docker.md#limpieza-periódica-opcional).
+Desde **Seguridad** puedes renovar la sesión o cambiar la contraseña.
 
 ### 3. Panel (Next.js)
 
@@ -408,8 +417,8 @@ pnpm dev
 
 ### 4. App Android
 
-La aplicación Android todavía no existe como proyecto compilable. Su
-arquitectura prevista está documentada en `docs/arquitectura-android.md`.
+Compila con JDK 17 y Android SDK 36. Consulta la [guía de Android](android/README.md)
+para instalar la app, conectar la API local y ejecutar las pruebas.
 
 ### 5. Todo con Docker
 
@@ -425,29 +434,32 @@ de diagnóstico y limpieza.
 
 ## 📦 Distribución (APK directo)
 
-En esta etapa APU se distribuye **solo como APK para pruebas**, instalado en dispositivos propios de la familia.
+La versión local es un APK de depuración para dispositivos de prueba con
+Android 8.0 o posterior. Usa datos sintéticos y el servidor local.
 
 ```bash
 cd android
-./gradlew assembleRelease
-# → app/build/outputs/apk/release/app-release.apk
+bash gradlew :app:assembleDebug
+adb reverse tcp:8081 tcp:8081
+adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-**Instalación en el celular de la hija:**
-1. Transferir el APK al dispositivo.
-2. Permitir "instalar apps de orígenes desconocidos" solo para el gestor de archivos usado.
-3. Instalar y completar el flujo de consentimiento y permisos.
-4. Verificar la firma del APK (SHA-256 publicado en cada *release*).
-
-> ⚠️ **Nota sobre Google Play:** distribuir por Play implicará cumplir sus políticas sobre apps de monitoreo, `AccessibilityService`, `NotificationListenerService`, ubicación en segundo plano y la declaración de uso de permisos sensibles. Esto está planificado para la Fase 5.
+No hay distribución pública ni firma de producción configurada.
 
 ---
 
 ## 📱 Permisos de Android
 
+El emparejamiento manual solo requiere conectividad. Android solicita los
+permisos de ubicación y notificaciones al aceptar compartir. El servicio
+visible se detiene desde la app o su notificación. El acceso de uso solo se
+declara en depuración y se activa en Ajustes. VPN, accesibilidad y lectura de
+notificaciones siguen fuera del producto actual.
+
 | Permiso / API | Para qué se usa | Módulo |
 |---|---|---|
-| `ACCESS_FINE_LOCATION` / `ACCESS_BACKGROUND_LOCATION` | Ubicación en tiempo real y geofencing | Ubicación |
+| `ACCESS_COARSE_LOCATION` / `ACCESS_FINE_LOCATION` | Ubicación aproximada o precisa | Ubicación |
+| `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_LOCATION` | Servicio visible durante el envío | Ubicación |
 | `PACKAGE_USAGE_STATS` | Tiempo de uso por app | Uso |
 | `BIND_VPN_SERVICE` | Filtro DNS local | Filtro web |
 | `BIND_ACCESSIBILITY_SERVICE` | Detectar app en primer plano para aplicar bloqueos | Límites |
@@ -486,9 +498,18 @@ Para reportar vulnerabilidades, ver `SECURITY.md`.
 
 APU cuenta con una base funcional del dashboard y la API de identidad: sesiones
 opacas, administración multi-tenant, recuperación y cambio de contraseña, MFA
-TOTP obligatorio para roles administrativos y auditoría. La aplicación Android
-y los módulos familiares todavía se encuentran en planificación.
+TOTP obligatorio para roles administrativos y auditoría. La API permite crear
+y renombrar familias, asignar tutores y consultar las familias autorizadas.
+El [panel del cliente](dashboard/README.md#administración-de-familias) permite
+gestionar familias y tutores por organización desde `/admin`. El
+[panel del tutor](dashboard/README.md#panel-del-tutor) permite buscar y consultar
+las familias asignadas desde `/familia`. En `/platform`, la sección **Planes**
+permite cambiar el plan, pausar el acceso y probar pagos sin cobrar. Consulta
+los [límites](docs/planes-comerciales.md) y las
+[reglas comerciales](docs/suscripciones-facturacion.md). El panel y la API permiten emparejar y
+revocar instalaciones de prueba con la [app de Android](android/README.md).
 
+Consulta la [matriz de pruebas locales y criterios pendientes](docs/evidencia-mvp.md).
 No debe utilizarse con datos reales de menores.
 
 ---

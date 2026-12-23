@@ -1,11 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/mail"
 	"net/url"
 	"os"
 	"os/signal"
@@ -15,14 +18,17 @@ import (
 	"time"
 
 	"github.com/VillaAlexTor/Apu/backend/internal/database"
+	"github.com/VillaAlexTor/Apu/backend/internal/device"
+	"github.com/VillaAlexTor/Apu/backend/internal/family"
 	"github.com/VillaAlexTor/Apu/backend/internal/httpapi"
 	"github.com/VillaAlexTor/Apu/backend/internal/identity"
 	"github.com/VillaAlexTor/Apu/backend/internal/mailer"
 	"github.com/VillaAlexTor/Apu/backend/internal/mfa"
+	"github.com/VillaAlexTor/Apu/backend/internal/subscription"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const version = "0.4.0"
+const version = httpapi.Version
 
 const localMFAEncryptionKey = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 
@@ -34,9 +40,12 @@ type config struct {
 	cookieSecure  bool
 	sessionTTL    time.Duration
 	mfaKey        []byte
+	locationKey   []byte
 	resetBaseURL  string
 	resetMailer   httpapi.ResetMailer
 	exposeTokens  bool
+	grace         time.Duration
+	simulation    bool
 }
 
 func main() {
@@ -58,11 +67,28 @@ func run(logger *slog.Logger) error {
 
 	pool, err := database.Open(rootContext, cfg.databaseURL)
 	if err != nil {
-		return err
+		return errors.New("could not connect to PostgreSQL or migrate the database")
 	}
 	defer pool.Close()
 
-	api, err := httpapi.New(identity.NewStore(pool), logger, httpapi.Config{
+	devices := device.NewStore(pool)
+	var locations *device.Locations
+	if len(cfg.locationKey) > 0 {
+		locations, err = devices.Locations(cfg.locationKey)
+		if err != nil {
+			return errors.New("cannot initialize location storage")
+		}
+	}
+	var reports *device.Reports
+	if cfg.usageEnabled() {
+		reports, err = devices.Reports(cfg.locationKey)
+		if err != nil {
+			return errors.New("cannot initialize usage reports")
+		}
+	}
+	api, err := httpapi.New(identity.NewStore(pool), family.NewStore(pool), subscription.NewStore(pool, cfg.grace, cfg.simulation), devices, logger, httpapi.Config{
+		Reports:                 reports,
+		Locations:               locations,
 		AllowedOrigin:           cfg.allowedOrigin,
 		CookieSecure:            cfg.cookieSecure,
 		SessionTTL:              cfg.sessionTTL,
@@ -107,8 +133,19 @@ func run(logger *slog.Logger) error {
 	}
 }
 
+// The one-time report trial is deliberately excluded from deployed environments.
+func (cfg config) usageEnabled() bool {
+	return len(cfg.locationKey) == 32 && (cfg.environment == "test" || cfg.environment == "local" || cfg.environment == "ci")
+}
+
 func loadConfig() (config, error) {
 	environment := envOrDefault("APU_ENV", "local")
+	switch environment {
+	case "local", "test", "ci", "staging", "production":
+	default:
+		return config{}, errors.New("APU_ENV must be local, test, ci, staging or production")
+	}
+	deployed := environment == "production" || environment == "staging"
 	databaseURL := strings.TrimSpace(os.Getenv("APU_DATABASE_URL"))
 	if databaseURL == "" {
 		return config{}, errors.New("APU_DATABASE_URL is required")
@@ -122,29 +159,50 @@ func loadConfig() (config, error) {
 		return config{}, errors.New("APU_COOKIE_SECURE must be true or false")
 	}
 	allowedOrigin := envOrDefault("APU_ALLOWED_ORIGIN", "http://localhost:3001")
-	if environment == "production" && (!cookieSecure || !strings.HasPrefix(allowedOrigin, "https://")) {
-		return config{}, errors.New("production requires secure cookies and an HTTPS allowed origin")
+	if !validOrigin(allowedOrigin, deployed) || (deployed && !cookieSecure) {
+		return config{}, errors.New("APU_ALLOWED_ORIGIN must be an exact origin, with HTTPS and secure cookies in staging and production")
 	}
 	mfaKeyValue := envOrDefault("APU_MFA_ENCRYPTION_KEY", localMFAEncryptionKey)
-	if environment == "production" && mfaKeyValue == localMFAEncryptionKey {
-		return config{}, errors.New("production requires APU_MFA_ENCRYPTION_KEY")
-	}
 	mfaKey, err := mfa.DecodeEncryptionKey(mfaKeyValue)
 	if err != nil {
 		return config{}, errors.New("APU_MFA_ENCRYPTION_KEY must be raw base64 for exactly 32 bytes")
 	}
+	if deployed && bytes.Equal(mfaKey, make([]byte, 32)) {
+		return config{}, errors.New("staging and production require a dedicated APU_MFA_ENCRYPTION_KEY")
+	}
+	var locationKey []byte
+	if encoded := strings.TrimSpace(os.Getenv("APU_FIELD_ENCRYPTION_KEY")); encoded != "" {
+		locationKey, err = mfa.DecodeEncryptionKey(encoded)
+		if err != nil || bytes.Equal(locationKey, make([]byte, 32)) || bytes.Equal(locationKey, mfaKey) {
+			return config{}, errors.New("APU_FIELD_ENCRYPTION_KEY must be a separate nonzero 32-byte key in raw base64")
+		}
+	}
 	exposeTokens, err := strconv.ParseBool(envOrDefault("APU_EXPOSE_DEVELOPMENT_TOKENS", "false"))
-	if err != nil || (environment == "production" && exposeTokens) {
-		return config{}, errors.New("APU_EXPOSE_DEVELOPMENT_TOKENS must be false in production")
+	if err != nil || (exposeTokens && environment != "local" && environment != "test") {
+		return config{}, errors.New("APU_EXPOSE_DEVELOPMENT_TOKENS is only available in local or test")
+	}
+	grace, err := time.ParseDuration(envOrDefault("APU_SUBSCRIPTION_GRACE", "72h"))
+	if err != nil || grace < 0 || grace > 30*24*time.Hour {
+		return config{}, errors.New("APU_SUBSCRIPTION_GRACE must be between 0h and 720h")
+	}
+	simulation, err := strconv.ParseBool(envOrDefault("APU_BILLING_SIMULATOR", "false"))
+	if err != nil || (simulation && environment != "local" && environment != "test") {
+		return config{}, errors.New("APU_BILLING_SIMULATOR is only available in local or test")
 	}
 	resetBaseURL := envOrDefault("APU_PASSWORD_RESET_BASE_URL", allowedOrigin)
-	parsedResetURL, err := url.Parse(resetBaseURL)
-	if err != nil || parsedResetURL.Host == "" || (environment == "production" && parsedResetURL.Scheme != "https") {
-		return config{}, errors.New("APU_PASSWORD_RESET_BASE_URL must be an absolute HTTPS URL in production")
+	if !validOrigin(strings.TrimSuffix(resetBaseURL, "/"), deployed) {
+		return config{}, errors.New("APU_PASSWORD_RESET_BASE_URL must be the dashboard origin, using HTTPS in staging and production")
 	}
 	smtpAddress := strings.TrimSpace(os.Getenv("APU_SMTP_ADDRESS"))
 	var resetMailer httpapi.ResetMailer
 	if smtpAddress != "" {
+		host, port, err := net.SplitHostPort(smtpAddress)
+		if err != nil || host == "" || !validPort(port) {
+			return config{}, errors.New("APU_SMTP_ADDRESS must specify a host and a port")
+		}
+		if _, err := mail.ParseAddress(strings.TrimSpace(os.Getenv("APU_SMTP_FROM"))); err != nil {
+			return config{}, errors.New("APU_SMTP_FROM must be a valid email address")
+		}
 		resetMailer = mailer.SMTP{
 			Address:  smtpAddress,
 			Username: strings.TrimSpace(os.Getenv("APU_SMTP_USERNAME")),
@@ -153,8 +211,8 @@ func loadConfig() (config, error) {
 			Timeout:  10 * time.Second,
 		}
 	}
-	if environment == "production" && (smtpAddress == "" || strings.TrimSpace(os.Getenv("APU_SMTP_FROM")) == "") {
-		return config{}, errors.New("production requires APU_SMTP_ADDRESS and APU_SMTP_FROM")
+	if deployed && smtpAddress == "" {
+		return config{}, errors.New("staging and production require APU_SMTP_ADDRESS and APU_SMTP_FROM")
 	}
 
 	return config{
@@ -165,10 +223,27 @@ func loadConfig() (config, error) {
 		cookieSecure:  cookieSecure,
 		sessionTTL:    sessionTTL,
 		mfaKey:        mfaKey,
+		locationKey:   locationKey,
 		resetBaseURL:  resetBaseURL,
 		resetMailer:   resetMailer,
 		exposeTokens:  exposeTokens,
+		grace:         grace,
+		simulation:    simulation,
 	}, nil
+}
+
+func validPort(value string) bool {
+	port, err := strconv.ParseUint(value, 10, 16)
+	return err == nil && port > 0
+}
+
+func validOrigin(value string, httpsOnly bool) bool {
+	u, err := url.Parse(value)
+	if err != nil || u.Hostname() == "" || u.User != nil || value != u.Scheme+"://"+u.Host ||
+		strings.Contains(u.Host, "*") || strings.HasSuffix(u.Host, ":") || (u.Port() != "" && !validPort(u.Port())) {
+		return false
+	}
+	return u.Scheme == "https" || (!httpsOnly && u.Scheme == "http")
 }
 
 func healthHandler() http.HandlerFunc {

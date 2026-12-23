@@ -1,0 +1,13 @@
+Las capas de calles y cursos de agua de este directorio son extractos de
+© OpenStreetMap contributors, distribuidos bajo Open Database License 1.0.
+https://www.openstreetmap.org/copyright
+https://opendatacommons.org/licenses/odbl/1-0/
+
+Fuente pública de Bolivia
+https://download.geofabrik.de/south-america/bolivia.html
+
+El proyecto genera cada archivo .bin con scripts/build_atlas.py. Son listas
+JSON comprimidas con gzip. Cada fila contiene la categoría de la vía, su
+nombre y los puntos de su geometría en orden longitud, latitud. Las categorías
+0, 1, 2 y 3 representan agua, calles locales, vías colectoras y vías principales.
+Los archivos se pueden descargar directamente desde esta misma carpeta.

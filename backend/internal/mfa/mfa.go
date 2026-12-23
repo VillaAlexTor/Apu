@@ -5,7 +5,7 @@ import (
 	"crypto/cipher"
 	"crypto/hmac"
 	"crypto/rand"
-	"crypto/sha1" // SHA-1 is required by RFC 6238's interoperable TOTP profile.
+	"crypto/sha1" // #nosec G505 -- HMAC-SHA1 is limited to the interoperable TOTP profile.
 	"crypto/sha256"
 	"encoding/base32"
 	"encoding/base64"

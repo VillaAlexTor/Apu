@@ -9,7 +9,7 @@ services:
       POSTGRES_USER: ${APU_POSTGRES_USER:-apu}
       POSTGRES_PASSWORD: ${APU_POSTGRES_PASSWORD:-apu_local_only}
     ports:
-      - "${APU_POSTGRES_PORT:-5433}:5432"
+      - "127.0.0.1:${APU_POSTGRES_PORT:-5433}:5432"
     volumes:
       - postgres-data:/var/lib/postgresql
     healthcheck:
@@ -33,7 +33,10 @@ services:
       APU_ALLOWED_ORIGIN: ${APU_ALLOWED_ORIGIN:-http://localhost:3001}
       APU_COOKIE_SECURE: ${APU_COOKIE_SECURE:-false}
       APU_SESSION_TTL: ${APU_SESSION_TTL:-12h}
+      APU_SUBSCRIPTION_GRACE: ${APU_SUBSCRIPTION_GRACE:-72h}
+      APU_BILLING_SIMULATOR: ${APU_BILLING_SIMULATOR:-true}
       APU_MFA_ENCRYPTION_KEY: ${APU_MFA_ENCRYPTION_KEY:-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA}
+      APU_FIELD_ENCRYPTION_KEY: ${APU_FIELD_ENCRYPTION_KEY:-}
       APU_PASSWORD_RESET_BASE_URL: ${APU_PASSWORD_RESET_BASE_URL:-http://localhost:3001}
       APU_EXPOSE_DEVELOPMENT_TOKENS: ${APU_EXPOSE_DEVELOPMENT_TOKENS:-true}
       APU_SMTP_ADDRESS: ${APU_SMTP_ADDRESS:-}
@@ -41,7 +44,7 @@ services:
       APU_SMTP_PASSWORD: ${APU_SMTP_PASSWORD:-}
       APU_SMTP_FROM: ${APU_SMTP_FROM:-}
     ports:
-      - "${APU_BACKEND_PORT:-8081}:8080"
+      - "127.0.0.1:${APU_BACKEND_PORT:-8081}:8080"
     depends_on:
       postgres:
         condition: service_healthy
@@ -51,6 +54,24 @@ services:
       timeout: 3s
       retries: 5
       start_period: 5s
+    networks:
+      - apu-network
+
+  # Enable explicitly after reviewing the read-only maintenance preview.
+  retention:
+    profiles: ["retention"]
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: on-failure:3
+    command: ["apu-maintenance", "--interval=5m", "--batch-size=1000", "--apply"]
+    environment:
+      APU_DATABASE_URL: postgres://${APU_POSTGRES_USER:-apu}:${APU_POSTGRES_PASSWORD:-apu_local_only}@postgres:5432/${APU_POSTGRES_DB:-apu}?sslmode=disable
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      disable: true
     networks:
       - apu-network
 
@@ -67,7 +88,7 @@ services:
       PORT: 3000
       APU_INTERNAL_API_URL: http://backend:8080/api/v1
     ports:
-      - "${APU_DASHBOARD_PORT:-3001}:3000"
+      - "127.0.0.1:${APU_DASHBOARD_PORT:-3001}:3000"
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/"]
       interval: 10s

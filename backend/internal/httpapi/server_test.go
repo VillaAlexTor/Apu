@@ -226,7 +226,8 @@ func (*stubPlatformStore) PlatformUsers(context.Context) ([]identity.PlatformUse
 func (*stubPlatformStore) CreateInvitation(context.Context, identity.User, string, string, string, string, []byte, time.Time) (identity.InvitationResult, error) {
 	return identity.InvitationResult{}, nil
 }
-func (*stubPlatformStore) ActivateInvitation(context.Context, string, string) error { return nil }
+func (*stubPlatformStore) ActivateInvitation(context.Context, string, string) error      { return nil }
+func (*stubPlatformStore) RevokeInvitation(context.Context, identity.User, string) error { return nil }
 func (*stubPlatformStore) SetUserStatus(context.Context, identity.User, string, string) error {
 	return nil
 }
@@ -242,8 +243,13 @@ func (*stubPlatformStore) PlatformAudit(context.Context, int) ([]identity.AuditE
 
 func testHandler(t *testing.T, store identityStore) http.Handler {
 	t.Helper()
+	return testHandlerWithFamilies(t, store, nil)
+}
+
+func testHandlerWithFamilies(t *testing.T, store identityStore, families familyStore) http.Handler {
+	t.Helper()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	server, err := New(store, logger, Config{
+	server, err := New(store, families, nil, nil, logger, Config{
 		AllowedOrigin: "http://localhost:3001",
 		SessionTTL:    12 * time.Hour,
 	})
@@ -254,4 +260,31 @@ func testHandler(t *testing.T, store identityStore) http.Handler {
 		writer.WriteHeader(http.StatusNoContent)
 	}
 	return server.Handler(noContent, noContent)
+}
+
+func TestSecureAuthCookies(t *testing.T) {
+	server := Server{config: Config{CookieSecure: true}}
+	w := httptest.NewRecorder()
+	server.setAuthCookies(w, "session", "csrf", time.Now().Add(time.Hour))
+	cookies := w.Result().Cookies()
+	if len(cookies) != 2 {
+		t.Fatal("expected session and CSRF cookies")
+	}
+	if c := cookies[0]; c.Name != "__Host-apu_session" || !c.Secure || !c.HttpOnly || c.Path != "/" || c.Domain != "" || c.SameSite != http.SameSiteLaxMode {
+		t.Fatal("invalid production session cookie")
+	}
+	if c := cookies[1]; c.Name != "__Host-apu_csrf" || !c.Secure || c.HttpOnly || c.Path != "/" || c.Domain != "" || c.SameSite != http.SameSiteStrictMode {
+		t.Fatal("invalid production CSRF cookie")
+	}
+	w = httptest.NewRecorder()
+	server.clearAuthCookies(w)
+	expired := w.Result().Cookies()
+	if len(expired) != len(cookies) {
+		t.Fatal("expected all cookies to be cleared")
+	}
+	for i, c := range expired {
+		if c.Name != cookies[i].Name || !c.Secure || c.HttpOnly != cookies[i].HttpOnly || c.MaxAge >= 0 || !c.Expires.Before(time.Now()) {
+			t.Fatal("cookie not cleared")
+		}
+	}
 }

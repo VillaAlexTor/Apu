@@ -247,9 +247,9 @@ tbody tr:hover { background: rgba(225,184,75,.1); }
 @media (max-width: 560px) {
 	.platform-rail { display: grid; grid-template-columns: auto 1fr auto; gap: .55rem 1rem; padding: .72rem 1rem .55rem; }
 	.platform-brand { grid-column: 1; grid-row: 1; }
-	.platform-rail nav { grid-column: 1 / -1; grid-row: 2; display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); width: 100%; overflow: visible; }
-	.platform-rail nav button { min-width: 0; min-height: 2.75rem; justify-content: center; padding: .55rem .25rem; font-size: .69rem; }
-	.platform-rail nav button.is-active::after { display: block; width: .35rem; height: .35rem; margin-left: .25rem; }
+	.platform-rail nav { grid-column: 1 / -1; grid-row: 2; display: grid; grid-template-columns: auto auto auto auto auto; width: 100%; overflow: visible; }
+	.platform-rail nav button { min-width: 0; min-height: 2.75rem; justify-content: center; padding: .55rem .12rem; font-size: clamp(.63rem, 2.8vw, .79rem); }
+	.platform-rail nav button.is-active::after { display: none; }
 	.rail-account { grid-column: 3; grid-row: 1; }
 	.rail-account button { width: 2.75rem; height: 2.75rem; justify-content: center; padding: 0; }
   .platform-header h1 { font-size: 1.55rem; }
@@ -292,3 +292,15 @@ tbody tr:hover { background: rgba(225,184,75,.1); }
   tbody tr { transition: none; }
 	.loading-field span { animation: none; }
 }
+
+.platform-shell .admin-dialog {
+  --admin-rule: rgba(32, 59, 53, .22);
+  --admin-muted: #4d625b;
+  overflow-wrap: anywhere;
+}
+.platform-shell .admin-dialog :is(h2, p) { margin: 0; }
+.platform-shell .admin-dialog svg { width: 1.1rem; height: 1.1rem; flex: none; }
+.platform-shell .admin-dialog button { cursor: pointer; }
+.platform-shell .admin-dialog button:disabled { opacity: .58; cursor: wait; }
+.platform-shell .admin-dialog [role="alert"] { color: var(--error); }
+.platform-shell .admin-dialog :focus-visible { outline: 3px solid var(--river-blue); outline-offset: 2px; }

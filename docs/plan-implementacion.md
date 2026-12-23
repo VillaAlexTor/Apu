@@ -26,9 +26,14 @@ familias autorizadas.
 
 ## Fase 2 — Suscripciones y emparejamiento
 
+El corte local incluye gestión desde `/platform`, cupos de familias, usuarios
+y dispositivos, [pagos simulados](suscripciones-facturacion.md) y
+[emparejamiento manual en Android](../android/README.md). El proveedor de pago,
+los cobros reales y los webhooks se mantienen fuera de esta etapa.
+
 - planes y límites;
 - estados de suscripción;
-- webhooks de pago idempotentes;
+- pagos simulados idempotentes y, en una fase posterior, webhooks del proveedor;
 - panel de administración básico;
 
 - código hashado con TTL y rate limit;
@@ -42,6 +47,10 @@ manera revocable y auditable.
 
 ## Fase 3 — Ubicación y mapa
 
+El [flujo local](api/ubicacion.md) tiene [pruebas reproducibles](evidencia-mvp.md).
+La aceptación en staging y la [comprobación en teléfonos físicos](pruebas-ubicacion-android.md)
+siguen pendientes.
+
 - permisos y foreground service;
 - Room + WorkManager;
 - endpoint idempotente de lotes;
@@ -53,9 +62,15 @@ manera revocable y auditable.
 
 ## Fase 4 — Tiempo de uso y límites
 
-Se inicia solo después de revisar consumo de batería, permisos y políticas de
-Android. Cada módulo tendrá su propia especificación, consentimiento y análisis
-de amenazas.
+El [prototipo de laboratorio](api/tiempo-de-uso.md) permite enviar un
+resumen manual y eliminarlo. Su especificación incluye consentimiento,
+amenazas, permisos y pruebas. El acceso especial se limita a depuración.
+La habilitación en staging o producción queda pendiente de las
+[mediciones de batería y pruebas físicas](pruebas-ubicacion-android.md) y
+la revisión de permisos, privacidad y políticas de distribución de Android.
+El prototipo incluye [presupuestos por aplicación y descansos](api/limites-horarios.md).
+Los avisos requieren activación en el dispositivo. El tutor puede enviar
+una propuesta para revisar durante 24 horas. No hay suspensión forzosa.
 
 ## Fase 5 — Capacidades de alta sensibilidad
 

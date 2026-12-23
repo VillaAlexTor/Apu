@@ -11,11 +11,12 @@ type attemptWindow struct {
 }
 
 type loginLimiter struct {
-	mu       sync.Mutex
-	attempts map[string]attemptWindow
-	limit    int
-	window   time.Duration
-	now      func() time.Time
+	mu        sync.Mutex
+	attempts  map[string]attemptWindow
+	nextSweep time.Time
+	limit     int
+	window    time.Duration
+	now       func() time.Time
 }
 
 func newLoginLimiter(limit int, window time.Duration) *loginLimiter {
@@ -32,8 +33,17 @@ func (limiter *loginLimiter) allow(key string) bool {
 	defer limiter.mu.Unlock()
 
 	now := limiter.now()
+	// Discard inactive clients, including abandoned pairing attempts.
+	if !now.Before(limiter.nextSweep) {
+		for k, attempt := range limiter.attempts {
+			if !now.Before(attempt.expiresAt) {
+				delete(limiter.attempts, k)
+			}
+		}
+		limiter.nextSweep = now.Add(min(limiter.window, time.Minute))
+	}
 	attempt := limiter.attempts[key]
-	if now.After(attempt.expiresAt) {
+	if !now.Before(attempt.expiresAt) {
 		attempt = attemptWindow{expiresAt: now.Add(limiter.window)}
 	}
 	if attempt.count >= limiter.limit {

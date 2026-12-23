@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: APU API
-  version: 0.4.0
+  version: 0.12.0
   description: Contrato versionado de la API de APU.
   license:
     name: Uso privado; todos los derechos reservados
@@ -52,9 +52,57 @@ paths:
         - sessionCookie: []
       responses:
         '200':
-          description: Identidad autorizada
+          description: Identidad autorizada, destino y vencimiento de la sesión
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [user, redirect, expiresAt]
+                properties:
+                  user:
+                    $ref: '#/components/schemas/User'
+                  redirect: {type: string, enum: [/platform, /admin, /familia, /acceso-pendiente]}
+                  expiresAt: {type: string, format: date-time}
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /auth/session/renew:
+    post:
+      operationId: renewSession
+      summary: Renovar la sesión actual y cambiar las dos cookies
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [currentPassword]
+              properties:
+                currentPassword: {type: string, format: password, writeOnly: true}
+      responses:
+        '200':
+          description: Sesión renovada con nuevas cookies de sesión y CSRF
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [expiresAt]
+                properties:
+                  expiresAt: {type: string, format: date-time}
+        '400':
+          description: Solicitud o contraseña ausente
+        '401':
+          description: Sesión no válida o contraseña incorrecta
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: Se alcanzó la duración máxima
+        '429':
+          description: Demasiados intentos
   /auth/logout:
     post:
       operationId: logout
@@ -246,6 +294,12 @@ paths:
             schema:
               $ref: '#/components/schemas/StatusRequest'
       responses:
+        '400':
+          description: Datos inválidos o contraseña ausente
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          description: Demasiados intentos de confirmación
         '200':
           description: Estado actualizado y auditado
         '403':
@@ -259,6 +313,16 @@ paths:
       responses:
         '200':
           description: Usuarios de plataforma
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PlatformUser'
         '403':
           $ref: '#/components/responses/Forbidden'
   /platform/invitations:
@@ -276,10 +340,47 @@ paths:
             schema:
               $ref: '#/components/schemas/CreateInvitationRequest'
       responses:
+        '400':
+          description: Datos inválidos o contraseña ausente
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          description: Demasiados intentos de confirmación
         '201':
           description: Invitación o membresía creada
         '409':
           description: Membresía existente o estado incompatible
+  /platform/invitations/{invitationId}/revoke:
+    post:
+      operationId: revokePlatformInvitation
+      summary: Revocar una invitación vigente y liberar la plaza reservada
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+        - name: invitationId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RevokeRequest'
+      responses:
+        '204':
+          description: Invitación revocada
+        '400':
+          description: Datos inválidos o contraseña ausente
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Invitación inexistente, vencida, revocada o aceptada
+        '429':
+          description: Demasiados intentos de confirmación
   /platform/users/{userId}/status:
     parameters:
       - $ref: '#/components/parameters/UserId'
@@ -297,6 +398,12 @@ paths:
             schema:
               $ref: '#/components/schemas/StatusRequest'
       responses:
+        '400':
+          description: Datos inválidos o contraseña ausente
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          description: Demasiados intentos de confirmación
         '200':
           description: Estado actualizado; las sesiones se revocan al suspender o desactivar
         '403':
@@ -311,7 +418,19 @@ paths:
         - sessionCookie: []
       parameters:
         - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RevokeRequest'
       responses:
+        '400':
+          description: Datos inválidos o contraseña ausente
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          description: Demasiados intentos de confirmación
         '200':
           description: Número de sesiones revocadas
         '403':
@@ -334,6 +453,12 @@ paths:
             schema:
               $ref: '#/components/schemas/RoleRequest'
       responses:
+        '400':
+          description: Datos inválidos o contraseña ausente
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          description: Demasiados intentos de confirmación
         '200':
           description: Rol actualizado y auditado
         '403':
@@ -349,70 +474,1159 @@ paths:
           description: Últimos eventos administrativos
         '403':
           $ref: '#/components/responses/Forbidden'
-  /pairing/code:
-    post:
-      operationId: createPairingCode
-      summary: Crear código temporal
-      security:
-        - bearerAuth: []
-      responses:
-        '201':
-          description: Código creado
-        '403':
-          $ref: '#/components/responses/Forbidden'
-  /devices:
+  /platform/tenants/{tenantId}/subscription:
+    parameters:
+      - $ref: '#/components/parameters/TenantId'
     get:
-      operationId: listDevices
-      summary: Listar dispositivos autorizados
+      operationId: getPlatformSubscription
+      summary: Consultar plan y uso agregado como operador
       security:
-        - bearerAuth: []
+        - sessionCookie: []
       responses:
         '200':
-          description: Dispositivos
+          $ref: '#/components/responses/Subscription'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
-  /devices/{deviceId}/locations:
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: manageSubscription
+      summary: Cambiar de plan, pausar o reanudar como operador
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version, currentPassword, action]
+              properties:
+                version: {type: integer, format: int64, minimum: 1}
+                currentPassword: {type: string, format: password, writeOnly: true}
+                action: {type: string, enum: [change_plan, pause, resume]}
+                planCode:
+                  $ref: '#/components/schemas/PlanCode'
+      responses:
+        '200':
+          $ref: '#/components/responses/Subscription'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Versión obsoleta, evento en conflicto, transición inválida o capacidad insuficiente
+        '429':
+          description: Demasiados intentos de reautenticación
+  /platform/tenants/{tenantId}/subscription/simulate:
     parameters:
+      - $ref: '#/components/parameters/TenantId'
+    post:
+      operationId: simulatePayment
+      summary: Simular un pago como operador en entornos locales de prueba
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version, currentPassword, eventId, outcome, amountMinor, currency]
+              properties:
+                version: {type: integer, format: int64, minimum: 1}
+                currentPassword: {type: string, format: password, writeOnly: true}
+                eventId: {type: string, format: uuid}
+                outcome: {type: string, enum: [approved, failed]}
+                amountMinor: {type: integer, minimum: 1, maximum: 999999999}
+                currency: {type: string, pattern: '^[A-Z]{3}$'}
+      responses:
+        '200':
+          $ref: '#/components/responses/Subscription'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Versión obsoleta, evento en conflicto, transición inválida o capacidad insuficiente
+        '429':
+          description: Demasiados intentos de reautenticación
+  /tenants/{tenantId}/subscription:
+    parameters:
+      - $ref: '#/components/parameters/TenantId'
+    get:
+      operationId: getSubscription
+      summary: Consultar la suscripción y el catálogo como propietario o administrador
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          $ref: '#/components/responses/Subscription'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /tenants/{tenantId}/subscription/cancel:
+    parameters:
+      - $ref: '#/components/parameters/TenantId'
+    post:
+      operationId: cancelSubscription
+      summary: Cancelar al fin del periodo como propietario
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version, currentPassword]
+              properties:
+                version: {type: integer, format: int64, minimum: 1}
+                currentPassword: {type: string, format: password, writeOnly: true}
+      responses:
+        '200':
+          $ref: '#/components/responses/Subscription'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Versión obsoleta, evento en conflicto, transición inválida o capacidad insuficiente
+        '429':
+          description: Demasiados intentos de reautenticación
+  /tenants/{tenantId}/families:
+    parameters:
+      - $ref: '#/components/parameters/TenantId'
+    get:
+      operationId: listFamilies
+      summary: Listar familias del cliente o solo las asignadas al tutor
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Familias autorizadas
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Family'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: createFamily
+      summary: Crear familia como propietario o administrador del cliente
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+        - name: Idempotency-Key
+          in: header
+          description: Clave de reintento por usuario y organización. Usar una nueva para cada alta.
+          schema:
+            type: string
+            pattern: '^[a-zA-Z0-9._-]{8,128}$'
+      requestBody:
+        $ref: '#/components/requestBodies/FamilyName'
+      responses:
+        '201':
+          $ref: '#/components/responses/Family'
+        '200':
+          $ref: '#/components/responses/Family'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: Límite de familias alcanzado o clave de reintento ya usada con otro nombre
+  /tenants/{tenantId}/families/{familyId}:
+    parameters:
+      - $ref: '#/components/parameters/TenantId'
+      - $ref: '#/components/parameters/FamilyId'
+    get:
+      operationId: getFamily
+      summary: Consultar una familia autorizada
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          $ref: '#/components/responses/Family'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: renameFamily
+      summary: Renombrar familia como propietario o administrador del cliente
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        $ref: '#/components/requestBodies/FamilyName'
+      responses:
+        '200':
+          $ref: '#/components/responses/Family'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /tenants/{tenantId}/guardians:
+    parameters:
+      - $ref: '#/components/parameters/TenantId'
+    get:
+      operationId: listTenantGuardians
+      summary: Listar tutores activos asignables como propietario o administrador
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          $ref: '#/components/responses/Guardians'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /tenants/{tenantId}/families/{familyId}/guardians:
+    parameters:
+      - $ref: '#/components/parameters/TenantId'
+      - $ref: '#/components/parameters/FamilyId'
+    get:
+      operationId: listFamilyGuardians
+      summary: Listar vínculos de la familia como propietario o administrador
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          $ref: '#/components/responses/Guardians'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /tenants/{tenantId}/families/{familyId}/guardians/{userId}:
+    parameters:
+      - $ref: '#/components/parameters/TenantId'
+      - $ref: '#/components/parameters/FamilyId'
+      - $ref: '#/components/parameters/UserId'
+      - $ref: '#/components/parameters/CSRFToken'
+    put:
+      operationId: assignGuardian
+      summary: Vincular un tutor activo como propietario o administrador
+      security:
+        - sessionCookie: []
+      responses:
+        '204':
+          description: Vínculo creado o ya existente
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      operationId: unassignGuardian
+      summary: Retirar un vínculo como propietario o administrador
+      security:
+        - sessionCookie: []
+      responses:
+        '204':
+          description: Vínculo eliminado o ya ausente
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /tenants/{tenantId}/families/{familyId}/pairing-codes:
+    parameters:
+      - $ref: '#/components/parameters/TenantId'
+      - $ref: '#/components/parameters/FamilyId'
+    post:
+      operationId: createPairingCode
+      summary: Generar código de un solo uso por cinco minutos
+      security: [{sessionCookie: []}]
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '201':
+          description: Generar código de un solo uso por cinco minutos
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PairingCode'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Cupo agotado o solicitud repetida
+        '429':
+          description: Demasiados intentos
+  /tenants/{tenantId}/families/{familyId}/pairing-codes/{pairingId}:
+    parameters:
+      - $ref: '#/components/parameters/TenantId'
+      - $ref: '#/components/parameters/FamilyId'
+      - $ref: '#/components/parameters/PairingId'
+    get:
+      operationId: checkPairingCode
+      summary: Consultar si un código propio sigue pendiente sin recuperar el secreto
+      security: [{sessionCookie: []}]
+      responses:
+        '200':
+          description: Vigencia actual
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [pending]
+                properties:
+                  pending: {type: boolean}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      operationId: cancelPairingCode
+      summary: Invalidar código pendiente
+      security: [{sessionCookie: []}]
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '204':
+          description: Invalidar código pendiente
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Cupo agotado o solicitud repetida
+        '429':
+          description: Demasiados intentos
+  /pairing/preview:
+    post:
+      operationId: previewPairing
+      summary: Identificar a los destinatarios antes de confirmar
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PreviewRequest'
+      responses:
+        '200':
+          description: Identificar a los destinatarios antes de confirmar
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PairingPreview'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Cupo agotado o solicitud repetida
+        '429':
+          description: Demasiados intentos
+  /pairing/confirm:
+    post:
+      operationId: confirmPairing
+      summary: Registrar clave pública y consentimiento sin activar módulos
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PairingConfirmation'
+      responses:
+        '201':
+          description: Registrar clave pública y consentimiento sin activar módulos
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Device'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Cupo agotado o solicitud repetida
+        '429':
+          description: Demasiados intentos
+  /tenants/{tenantId}/families/{familyId}/devices:
+    parameters:
+      - $ref: '#/components/parameters/TenantId'
+      - $ref: '#/components/parameters/FamilyId'
+    get:
+      operationId: listDevices
+      summary: Listar dispositivos vinculados a la familia
+      security: [{sessionCookie: []}]
+      responses:
+        '200':
+          description: Listar dispositivos vinculados a la familia
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceList'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Cupo agotado o solicitud repetida
+        '429':
+          description: Demasiados intentos
+  /tenants/{tenantId}/families/{familyId}/devices/{deviceId}/revoke:
+    parameters:
+      - $ref: '#/components/parameters/TenantId'
+      - $ref: '#/components/parameters/FamilyId'
+      - $ref: '#/components/parameters/DeviceId'
+    post:
+      operationId: revokeDevice
+      summary: Revocar un dispositivo como administrador del cliente
+      security: [{sessionCookie: []}]
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RevokeRequest'
+      responses:
+        '204':
+          description: Revocar un dispositivo como administrador del cliente
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Cupo agotado o solicitud repetida
+        '429':
+          description: Demasiados intentos
+  /devices/{deviceId}/status:
+    parameters:
+      - $ref: '#/components/parameters/DeviceId'
+    post:
+      operationId: deviceStatus
+      summary: Consultar el vínculo con firma del dispositivo
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceProof'
+      responses:
+        '200':
+          description: Consultar el vínculo con firma del dispositivo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Device'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Cupo agotado o solicitud repetida
+        '429':
+          description: Demasiados intentos
+  /devices/{deviceId}/disconnect:
+    parameters:
+      - $ref: '#/components/parameters/DeviceId'
+    post:
+      operationId: disconnectDevice
+      summary: Desvincular desde el propio dispositivo
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceProof'
+      responses:
+        '204':
+          description: Desvincular desde el propio dispositivo
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Cupo agotado o solicitud repetida
+        '429':
+          description: Demasiados intentos
+  /tenants/{tenantId}/families/{familyId}/devices/{deviceId}/location-consents:
+    parameters:
+      - $ref: '#/components/parameters/TenantId'
+      - $ref: '#/components/parameters/FamilyId'
+      - $ref: '#/components/parameters/DeviceId'
+    post:
+      operationId: requestLocation
+      summary: Solicitar permiso al teléfono
+      security: [{sessionCookie: []}]
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '201':
+          description: Se requiere confirmación en el teléfono
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocationConsent'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Identificador en conflicto
+        '429':
+          description: Demasiados intentos
+  /tenants/{tenantId}/families/{familyId}/devices/{deviceId}/location-consents/{consentId}:
+    parameters:
+      - $ref: '#/components/parameters/TenantId'
+      - $ref: '#/components/parameters/FamilyId'
+      - $ref: '#/components/parameters/DeviceId'
+      - $ref: '#/components/parameters/ConsentId'
+    delete:
+      operationId: stopLocation
+      summary: Cerrar una solicitud o autorización
+      security: [{sessionCookie: []}]
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '204':
+          description: Acceso cerrado
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /tenants/{tenantId}/families/{familyId}/devices/{deviceId}/locations:
+    parameters:
+      - $ref: '#/components/parameters/TenantId'
+      - $ref: '#/components/parameters/FamilyId'
       - $ref: '#/components/parameters/DeviceId'
     get:
       operationId: listLocations
-      summary: Consultar historial de ubicación
-      security:
-        - bearerAuth: []
+      summary: Consultar el historial autorizado
+      security: [{sessionCookie: []}]
+      parameters:
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 30}
+        - name: day
+          in: query
+          description: Día de captura en America/La_Paz. Mantén el día al paginar.
+          schema: {type: string, format: date}
+        - name: before
+          in: query
+          description: Marca UTC del cursor. Requiere event_id.
+          schema: {type: string, format: date-time}
+        - name: event_id
+          in: query
+          description: Evento del cursor. Requiere before.
+          schema: {type: string, format: uuid}
       responses:
         '200':
-          description: Historial paginado
+          description: Puntos ordenados desde el más reciente
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, consentId, retainedAfter]
+                properties:
+                  retainedAfter: {type: string, format: date-time, description: Límite inferior exclusivo según el reloj del servidor}
+                  latest:
+                    description: Entrega de la captura más reciente en la primera página. Se indica si ya tiene cinco minutos o más.
+                    type: object
+                    required: [receivedAt, stale]
+                    properties:
+                      receivedAt: {type: string, format: date-time}
+                      stale: {type: boolean}
+                  consentId: {type: string, format: uuid}
+                  geofences:
+                    description: Zonas autorizadas de la primera página
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Geofence'
+                  events:
+                    type: array
+                    maxItems: 25
+                    items:
+                      $ref: '#/components/schemas/ZoneEvent'
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/LocationSample'
+                  next_cursor:
+                    type: object
+                    required: [captured_at, event_id]
+                    properties:
+                      captured_at: {type: string, format: date-time}
+                      event_id: {type: string, format: uuid}
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          description: Demasiados intentos
+  /tenants/{tenantId}/families/{familyId}/devices/{deviceId}/locations/events:
+    parameters:
+      - $ref: '#/components/parameters/TenantId'
+      - $ref: '#/components/parameters/FamilyId'
+      - $ref: '#/components/parameters/DeviceId'
+    get:
+      operationId: watchLocation
+      summary: Abrir un WebSocket de actualización sin coordenadas
+      security: [{sessionCookie: []}]
+      description: Requiere Origin exacto. Cada mensaje refresh indica que se debe consultar el recurso HTTP.
+      responses:
+        '101':
+          description: Conexión WebSocket establecida
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          description: Demasiadas conexiones
+  /tenants/{tenantId}/families/{familyId}/devices/{deviceId}/geofences:
+    parameters:
+      - $ref: '#/components/parameters/TenantId'
+      - $ref: '#/components/parameters/FamilyId'
+      - $ref: '#/components/parameters/DeviceId'
+    post:
+      operationId: createGeofence
+      summary: Crear una zona sobre un punto del historial vigente
+      security: [{sessionCookie: []}]
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, radius, consentId, eventId]
+              properties:
+                name: {type: string, minLength: 1, maxLength: 60}
+                radius: {type: integer, minimum: 100, maximum: 5000}
+                consentId: {type: string, format: uuid}
+                eventId: {type: string, format: uuid}
+      responses:
+        '201':
+          description: Zona cifrada y activada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Geofence'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Límite de zonas del plan
+  /tenants/{tenantId}/families/{familyId}/devices/{deviceId}/location-consents/{consentId}/geofences/{zoneId}:
+    parameters:
+      - $ref: '#/components/parameters/TenantId'
+      - $ref: '#/components/parameters/FamilyId'
+      - $ref: '#/components/parameters/DeviceId'
+      - $ref: '#/components/parameters/ConsentId'
+      - name: zoneId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    delete:
+      operationId: removeGeofence
+      summary: Borrar una zona y sus avisos
+      security: [{sessionCookie: []}]
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '204':
+          description: Zona eliminada
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /devices/{deviceId}/location-consents/{consentId}/grant:
+    parameters:
+      - $ref: '#/components/parameters/DeviceId'
+      - $ref: '#/components/parameters/ConsentId'
+    post:
+      operationId: grantLocation
+      summary: Autorizar desde el teléfono con una prueba firmada
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LocationGrant'
+      responses:
+        '204':
+          description: Decisión registrada
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          description: Demasiados intentos
+  /devices/{deviceId}/location-consents/{consentId}/withdraw:
+    parameters:
+      - $ref: '#/components/parameters/DeviceId'
+      - $ref: '#/components/parameters/ConsentId'
+    post:
+      operationId: withdrawLocation
+      summary: Retirar el permiso con una prueba firmada
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceProof'
+      responses:
+        '204':
+          description: Decisión registrada
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          description: Demasiados intentos
+  /tenants/{tenantId}/families/{familyId}/devices/{deviceId}/usage:
+    parameters:
+      - $ref: '#/components/parameters/TenantId'
+      - $ref: '#/components/parameters/FamilyId'
+      - $ref: '#/components/parameters/DeviceId'
+    get:
+      operationId: getUsageHistory
+      summary: Consultar los informes compartidos de los últimos siete días en Bolivia
+      security: [{sessionCookie: []}]
+      responses:
+        '200':
+          description: Días compartidos en orden descendente. Un día ausente no implica cero minutos.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [today, days]
+                properties:
+                  today: {type: string, format: date}
+                  days:
+                    type: array
+                    maxItems: 7
+                    items:
+                      allOf:
+                        - $ref: '#/components/schemas/UsageFields'
+                        - type: object
+                          required: [sharedAt]
+                          properties:
+                            sharedAt: {type: string, format: date-time}
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Dispositivo o módulo no disponible
+        '429':
+          description: Demasiadas consultas
+  /tenants/{tenantId}/families/{familyId}/devices/{deviceId}/usage/events:
+    parameters:
+      - $ref: '#/components/parameters/TenantId'
+      - $ref: '#/components/parameters/FamilyId'
+      - $ref: '#/components/parameters/DeviceId'
+    get:
+      operationId: watchUsage
+      summary: Recibir un aviso al cambiar los informes de un dispositivo
+      security: [{sessionCookie: []}]
+      description: Se exige Origin exacto y autorización de lectura. El único mensaje es refresh.
+      responses:
+        '101':
+          description: Conexión WebSocket establecida
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          description: Demasiadas conexiones
+  /tenants/{tenantId}/families/{familyId}/devices/{deviceId}/usage/proposal:
+    parameters:
+      - $ref: '#/components/parameters/TenantId'
+      - $ref: '#/components/parameters/FamilyId'
+      - $ref: '#/components/parameters/DeviceId'
+    get:
+      operationId: getLimitProposal
+      summary: Consultar la revisión y la propuesta vigente en la familia
+      security: [{sessionCookie: []}]
+      responses:
+        '200':
+          $ref: '#/components/responses/TimingProposal'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Dispositivo o módulo no disponible
+        '429':
+          description: Demasiados intentos
+    post:
+      operationId: sendLimitProposal
+      summary: Dejar una propuesta de horario por 24 horas para su revisión voluntaria
+      security: [{sessionCookie: []}]
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [revision, code]
+              properties:
+                revision: {type: integer, format: int64, minimum: 1}
+                code:
+                  $ref: '#/components/schemas/TimingCode'
+      responses:
+        '200':
+          $ref: '#/components/responses/TimingProposal'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Dispositivo o módulo no disponible
+        '409':
+          description: Actualiza la propuesta antes de volver a modificarla
+        '429':
+          description: Demasiados intentos
+  /tenants/{tenantId}/families/{familyId}/devices/{deviceId}/usage/proposal/{revision}:
+    parameters:
+      - $ref: '#/components/parameters/TenantId'
+      - $ref: '#/components/parameters/FamilyId'
+      - $ref: '#/components/parameters/DeviceId'
+      - name: revision
+        in: path
+        required: true
+        schema: {type: integer, format: int64, minimum: 1}
+    delete:
+      operationId: withdrawLimitProposal
+      summary: Retirar una propuesta de la revisión indicada, incluso durante una pausa comercial
+      security: [{sessionCookie: []}]
+      parameters:
+        - $ref: '#/components/parameters/CSRFToken'
+      responses:
+        '200':
+          $ref: '#/components/responses/TimingProposal'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Dispositivo o módulo no disponible
+        '409':
+          description: Actualiza la propuesta antes de volver a modificarla
+        '429':
+          description: Demasiados intentos
+  /devices/{deviceId}/usage/proposal:
+    parameters:
+      - $ref: '#/components/parameters/DeviceId'
+    post:
+      operationId: reviewLimitProposal
+      summary: Consultar la propuesta desde el teléfono sin comunicar la aplicación seleccionada
+      description: La prueba firma la acción proposal del protocolo usage-v1. La consulta no confirma ni aplica la regla.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceProof'
+      responses:
+        '200':
+          $ref: '#/components/responses/TimingProposal'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          description: Demasiados intentos
+  /devices/{deviceId}/usage:
+    parameters:
+      - $ref: '#/components/parameters/DeviceId'
+    post:
+      operationId: shareUsage
+      summary: Compartir o reemplazar un único resumen firmado de hoy o ayer
+      description: Consentimiento puntual usage-v1. JSON estricto de hasta 8192 bytes. Ver docs/api/tiempo-de-uso.md.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/UsageRevision'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - {name: X-APU-Timestamp, in: header, required: true, schema: {type: integer, format: int64}}
+        - {name: X-APU-Nonce, in: header, required: true, schema: {type: string, format: uuid}}
+        - {name: X-APU-Signature, in: header, required: true, schema: {type: string, format: byte}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UsageFields'
+      responses:
+        '204':
+          description: Informe guardado o reintento idéntico
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: Revisión o identificador en conflicto
+        '413':
+          description: Informe demasiado grande
+        '429':
+          description: Demasiados intentos
+  /devices/{deviceId}/usage/erase:
+    parameters:
+      - $ref: '#/components/parameters/DeviceId'
+    post:
+      operationId: eraseUsage
+      summary: Borrar desde el teléfono sus informes incluso con el plan pausado
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/UsageRevision'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceProof'
+      responses:
+        '204':
+          description: Borrado confirmado y revisión avanzada
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: Revisión desactualizada
+        '429':
+          description: Demasiados intentos
+  /devices/{deviceId}/locations:
+    parameters:
+      - $ref: '#/components/parameters/DeviceId'
     post:
       operationId: ingestLocations
-      summary: Ingerir un lote de ubicaciones
-      security:
-        - bearerAuth: []
+      summary: Registrar un lote firmado de hasta 64 KiB
+      security: []
+      description: Firma P-256 del cuerpo y la clave de reintento según el contrato de ubicación.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
+        - {name: X-APU-Consent, in: header, required: true, schema: {type: string, format: uuid}}
+        - {name: X-APU-Timestamp, in: header, required: true, schema: {type: integer, format: int64}}
+        - {name: X-APU-Nonce, in: header, required: true, schema: {type: string, format: uuid}}
+        - {name: X-APU-Signature, in: header, required: true, schema: {type: string, format: byte}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [samples]
+              properties:
+                samples:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items:
+                    $ref: '#/components/schemas/LocationSample'
       responses:
         '202':
-          description: Lote aceptado
+          description: Lote aceptado o ya confirmado
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '409':
-          description: Clave de idempotencia reutilizada con otro payload
+          description: Identificador en conflicto
+        '413':
+          description: Lote demasiado grande
+        '429':
+          description: Demasiados intentos
 components:
   securitySchemes:
     sessionCookie:
       type: apiKey
       in: cookie
       name: apu_session
-    bearerAuth:
-      type: http
-      scheme: bearer
-      bearerFormat: JWT
   parameters:
+    UsageRevision:
+      name: X-APU-Revision
+      in: header
+      required: true
+      schema: {type: integer, format: int64, minimum: 1}
+    ConsentId:
+      name: consentId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
     CSRFToken:
       name: X-CSRF-Token
       in: header
       required: true
       schema:
         type: string
+    FamilyId:
+      name: familyId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    PairingId:
+      name: pairingId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
     DeviceId:
       name: deviceId
       in: path
@@ -440,8 +1654,61 @@ components:
       required: true
       schema:
         type: string
-        minLength: 8
+        format: uuid
+  requestBodies:
+    FamilyName:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [name]
+            properties:
+              name:
+                type: string
+                description: Sin caracteres de control. Se recortan espacios exteriores.
+                minLength: 1
+                maxLength: 160
   responses:
+    TimingProposal:
+      description: La revisión es independiente de los informes. Solo incluye código y vencimiento si hay una propuesta vigente.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [revision]
+            properties:
+              revision: {type: integer, format: int64, minimum: 1}
+              code:
+                $ref: '#/components/schemas/TimingCode'
+              expiresAt: {type: string, format: date-time}
+    Subscription:
+      description: Estado efectivo, uso y planes de la organización
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Subscription'
+    Family:
+      description: Datos actuales de la familia
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Family'
+    Guardians:
+      description: Tutores de la organización o vínculos de una familia
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [items]
+            properties:
+              items:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Guardian'
+    NotFound:
+      description: Recurso inexistente o fuera del alcance autorizado
     InvalidRequest:
       description: Solicitud inválida
     Unauthorized:
@@ -449,6 +1716,244 @@ components:
     Forbidden:
       description: Recurso no autorizado
   schemas:
+    PairingCode:
+      type: object
+      required: [id, code, expiresAt]
+      properties:
+        id: {type: string, format: uuid}
+        code: {type: string}
+        expiresAt: {type: string, format: date-time}
+    PreviewRequest:
+      type: object
+      additionalProperties: false
+      required: [code]
+      properties:
+        code: {type: string}
+    PairingPreview:
+      type: object
+      required: [pairingId, tenantName, familyName, consentVersion, expiresAt]
+      properties:
+        pairingId: {type: string, format: uuid}
+        tenantName: {type: string}
+        familyName: {type: string}
+        consentVersion: {type: string}
+        expiresAt: {type: string, format: date-time}
+    PairingConfirmation:
+      type: object
+      additionalProperties: false
+      required: [code, pairingId, alias, appVersion, publicKey, signature, consentVersion, accepted]
+      properties:
+        code: {type: string}
+        pairingId: {type: string, format: uuid}
+        alias: {type: string, minLength: 1, maxLength: 80}
+        appVersion: {type: string, minLength: 1, maxLength: 40}
+        publicKey: {type: string, format: byte, description: Clave pública P-256 SPKI DER}
+        signature: {type: string, format: byte, description: Firma ECDSA SHA-256 en DER}
+        consentVersion: {type: string, enum: [pairing-v1]}
+        accepted: {type: boolean, enum: [true]}
+    DeviceList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Device'
+    TimingCode:
+      type: string
+      pattern: '^[A-HJ-NP-Z2-9]{3}-[A-HJ-NP-Z2-9]{3}-[A-HJ-NP-Z2-9]{3}$'
+      example: UYR-JK8-Y8U
+      description: Días, minutos y horario de Bolivia. El servidor comprueba la versión, los intervalos y el símbolo de control.
+    UsageFields:
+      type: object
+      required: [day, minutes, partial, apps]
+      description: Al compartir se rechazan campos extra, omitidos o repetidos.
+      properties:
+        day: {type: string, format: date, description: Día civil en America/La_Paz}
+        minutes: {type: integer, minimum: 0, maximum: 1440}
+        partial: {type: boolean}
+        snapshot:
+          type: object
+          description: Estado opcional en el momento de preparar el informe de hoy. Solo se acepta una lectura de los últimos 15 minutos.
+          additionalProperties: false
+          required: [observedAt, batteryPercent, charging, internet]
+          properties:
+            observedAt: {type: string, format: date-time, description: Hora UTC al minuto con segundos en cero}
+            batteryPercent: {type: integer, minimum: 0, maximum: 100}
+            charging: {type: boolean}
+            internet: {type: string, enum: [offline, validated, unverified]}
+        apps:
+          description: Nombres distintos por minutos descendentes. Lista vacía para compartir solo el total.
+          type: array
+          maxItems: 5
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, minutes]
+            properties:
+              name: {type: string, minLength: 1, maxLength: 60}
+              minutes: {type: integer, minimum: 1, maximum: 1440}
+    Device:
+      type: object
+      required: [id, familyId, alias, appVersion, pairedAt, modules]
+      properties:
+        id: {type: string, format: uuid}
+        familyId: {type: string, format: uuid}
+        alias: {type: string}
+        familyName: {type: string, description: Nombre visible en la confirmación y el estado firmado}
+        tenantName: {type: string, description: Organización visible para la instalación}
+        appVersion: {type: string}
+        pairedAt: {type: string, format: date-time}
+        modules:
+          type: array
+          maxItems: 1
+          items: {type: string, enum: [location]}
+        location:
+          $ref: '#/components/schemas/LocationConsent'
+        usage:
+          type: object
+          required: [available]
+          description: Capacidades de la prueba. La revisión y la existencia de informes se devuelven solo a la instalación.
+          properties:
+            available: {type: boolean}
+            revision: {type: integer, format: int64, minimum: 1}
+            hasReports: {type: boolean, default: false}
+    LocationConsent:
+      type: object
+      required: [version, state]
+      properties:
+        id: {type: string, format: uuid}
+        version: {type: string, enum: [location-v1]}
+        state: {type: string, enum: [off, pending, active, paused]}
+        geofences: {type: boolean, default: false}
+        historyDays: {type: integer, minimum: 1, maximum: 90}
+        grantedAt: {type: string, format: date-time}
+    Geofence:
+      type: object
+      required: [id, name, latitude, longitude, radius]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string, minLength: 1, maxLength: 60}
+        radius: {type: integer, minimum: 100, maximum: 5000, description: Radio en metros}
+        latitude: {type: number, minimum: -90, maximum: 90}
+        longitude: {type: number, minimum: -180, maximum: 180}
+    ZoneEvent:
+      type: object
+      required: [id, geofenceId, type, occurredAt]
+      properties:
+        id: {type: string, format: uuid}
+        geofenceId: {type: string, format: uuid}
+        type: {type: string, enum: [geofence.entered, geofence.exited]}
+        occurredAt: {type: string, format: date-time}
+    LocationGrant:
+      type: object
+      additionalProperties: false
+      required: [timestamp, nonce, signature]
+      properties:
+        timestamp: {type: integer, format: int64}
+        nonce: {type: string, format: uuid}
+        signature: {type: string, format: byte}
+        geofences: {type: boolean, default: false, description: Si es verdadero la firma debe usar grant-zones.}
+    LocationSample:
+      type: object
+      additionalProperties: false
+      required: [event_id, captured_at, latitude, longitude, accuracy_m]
+      properties:
+        event_id: {type: string, format: uuid}
+        captured_at: {type: string, format: date-time}
+        latitude: {type: number, minimum: -90, maximum: 90}
+        longitude: {type: number, minimum: -180, maximum: 180}
+        accuracy_m: {type: number, minimum: 0, maximum: 100000}
+    DeviceProof:
+      type: object
+      additionalProperties: false
+      required: [timestamp, nonce, signature]
+      properties:
+        timestamp: {type: integer, format: int64, description: Segundos Unix}
+        nonce: {type: string, format: uuid}
+        signature: {type: string, format: byte}
+    RevokeRequest:
+      type: object
+      additionalProperties: false
+      required: [currentPassword]
+      properties:
+        currentPassword: {type: string, format: password, writeOnly: true}
+    PlanCode:
+      type: string
+      enum: [basic, family, professional]
+    Plan:
+      type: object
+      required: [code, name, users, families, devices, historyDays, geofences, support]
+      properties:
+        code:
+          $ref: '#/components/schemas/PlanCode'
+        name: {type: string}
+        users: {type: integer}
+        families: {type: integer}
+        devices: {type: integer}
+        historyDays: {type: integer}
+        geofences: {type: integer}
+        support: {type: string, enum: [standard, priority]}
+    Subscription:
+      type: object
+      required: [tenantId, plan, plans, usage, status, paused, access, periodStart, periodEnd, version, updatedAt, simulationEnabled, canCancel]
+      properties:
+        tenantId: {type: string, format: uuid}
+        plan:
+          $ref: '#/components/schemas/Plan'
+        plans:
+          type: array
+          items:
+            $ref: '#/components/schemas/Plan'
+        usage:
+          type: object
+          required: [families, users, devices, geofences]
+          properties:
+            families: {type: integer}
+            users: {type: integer}
+            devices: {type: integer}
+            geofences: {type: integer}
+        status: {type: string, enum: [trial, active, past_due, cancelled, suspended, terminated]}
+        paused: {type: boolean}
+        access: {type: string, enum: [full, read_only, blocked]}
+        periodStart: {type: string, format: date-time}
+        periodEnd: {type: string, format: date-time}
+        graceUntil: {type: string, format: date-time, nullable: true}
+        updatedAt: {type: string, format: date-time}
+        version: {type: integer, format: int64}
+        simulationEnabled: {type: boolean}
+        recentSimulations:
+          description: Últimas diez pruebas en orden de versión descendente. Solo para la plataforma con el simulador habilitado y eventos disponibles.
+          type: array
+          maxItems: 10
+          items:
+            type: object
+            required: [eventId, outcome, amountMinor, currency, createdAt]
+            properties:
+              eventId: {type: string, format: uuid}
+              outcome: {type: string, enum: [approved, failed]}
+              amountMinor: {type: integer, minimum: 1, maximum: 999999999}
+              currency: {type: string, pattern: '^[A-Z]{3}$'}
+              createdAt: {type: string, format: date-time}
+        canCancel: {type: boolean}
+    Family:
+      type: object
+      required: [id, tenantId, name, createdAt, updatedAt]
+      properties:
+        id: {type: string, format: uuid}
+        tenantId: {type: string, format: uuid}
+        name: {type: string}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+    Guardian:
+      type: object
+      required: [userId, displayName, active]
+      properties:
+        userId: {type: string, format: uuid}
+        displayName: {type: string}
+        active:
+          type: boolean
+          description: La cuenta y su membresía de tutor están habilitadas.
     ActivateInvitationRequest:
       type: object
       additionalProperties: false
@@ -546,8 +2051,9 @@ components:
     CreateInvitationRequest:
       type: object
       additionalProperties: false
-      required: [tenantId, email, displayName, role]
+      required: [tenantId, email, displayName, role, currentPassword]
       properties:
+        currentPassword: {type: string, format: password, writeOnly: true}
         tenantId:
           type: string
           format: uuid
@@ -564,16 +2070,18 @@ components:
     StatusRequest:
       type: object
       additionalProperties: false
-      required: [status]
+      required: [status, currentPassword]
       properties:
+        currentPassword: {type: string, format: password, writeOnly: true}
         status:
           type: string
           enum: [active, suspended, deactivated]
     RoleRequest:
       type: object
       additionalProperties: false
-      required: [role]
+      required: [role, currentPassword]
       properties:
+        currentPassword: {type: string, format: password, writeOnly: true}
         role:
           type: string
           enum: [tenant_owner, tenant_admin, guardian]
@@ -631,10 +2139,30 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Membership'
+    PlatformUser:
+      allOf:
+        - $ref: '#/components/schemas/User'
+        - type: object
+          required: [status, activeSessions, createdAt]
+          properties:
+            status: { type: string, enum: [invited, active, suspended, deactivated] }
+            activeSessions: { type: integer, minimum: 0 }
+            createdAt: { type: string, format: date-time }
+            pendingInvitation:
+              description: Solo se incluye para un enlace vigente. Nunca contiene el token.
+              type: object
+              required: [id, tenantId, tenantName, role, expiresAt]
+              properties:
+                id: { type: string, format: uuid }
+                tenantId: { type: string, format: uuid }
+                tenantName: { type: string }
+                role: { type: string, enum: [tenant_owner, tenant_admin, guardian] }
+                expiresAt: { type: string, format: date-time }
     LoginResponse:
       type: object
-      required: [user, redirect, csrfToken]
+      required: [user, redirect, csrfToken, expiresAt]
       properties:
+        expiresAt: {type: string, format: date-time}
         user:
           $ref: '#/components/schemas/User'
         redirect:

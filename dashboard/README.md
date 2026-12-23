@@ -187,6 +187,14 @@ proyecto Compose se verifica además la recuperación de contraseña mediante
 el enlace local de prueba, el modo de consulta del mantenimiento y la
 [restauración de PostgreSQL](../docs/backup-recuperacion.md#pruebas).
 
+### Prueba en integración continua
+
+GitHub Actions genera los tipos de rutas antes de invocar TypeScript.
+Compila con `NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:8181/api/v1` y copia
+`public` y `.next/static` al paquete autónomo, igual que el Dockerfile.
+`APU_E2E_STANDALONE=true` hace que Playwright levante ese servidor en el
+puerto 3101. Las tres sesiones del recorrido usan el mismo paquete compilado.
+
 ### Prueba con servidor de desarrollo
 
 El flujo `pnpm test:e2e` usa Playwright y necesita una API aislada en

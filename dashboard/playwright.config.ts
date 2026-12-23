@@ -2,6 +2,8 @@ import { defineConfig } from "@playwright/test";
 
 import { api, compose, site } from "./e2e/target";
 
+const standalone = process.env.APU_E2E_STANDALONE === "true";
+
 export default defineConfig({
   testDir: "./e2e",
   workers: 1,
@@ -17,10 +19,13 @@ export default defineConfig({
     video: "off",
   },
   webServer: compose ? undefined : {
-    command: "pnpm exec next dev --webpack -H 127.0.0.1 -p 3101",
+    command: standalone ? "node .next/standalone/server.js" : "pnpm exec next dev --webpack -H 127.0.0.1 -p 3101",
     url: site,
     reuseExistingServer: false,
     timeout: 120_000,
-    env: { NEXT_PUBLIC_API_BASE_URL: api, APU_INTERNAL_API_URL: api, NEXT_TELEMETRY_DISABLED: "1" },
+    env: {
+      NEXT_PUBLIC_API_BASE_URL: api, APU_INTERNAL_API_URL: api, NEXT_TELEMETRY_DISABLED: "1",
+      ...(standalone ? { HOSTNAME: "127.0.0.1", PORT: "3101" } : {}),
+    },
   },
 });

@@ -59,6 +59,8 @@ jobs:
       APU_TEST_DATABASE_URL: postgres://test_runner:ephemeral_ci_only@127.0.0.1:5432/postgres?sslmode=disable
       APU_HTTP_ADDR: 127.0.0.1:8181
       APU_ALLOWED_ORIGIN: http://127.0.0.1:3101
+      NEXT_PUBLIC_API_BASE_URL: http://127.0.0.1:8181/api/v1
+      APU_E2E_STANDALONE: "true"
       APU_BILLING_SIMULATOR: "true"
       NEXT_TELEMETRY_DISABLED: "1"
     steps:
@@ -104,6 +106,8 @@ jobs:
           pnpm exec next typegen
           pnpm exec tsc --noEmit
           pnpm build
+          cp -R public .next/standalone/public
+          cp -R .next/static .next/standalone/.next/static
       - name: Probar sesiones, suscripciones, informes, propuestas, mapa y zonas en Chromium
         run: |
           (cd dashboard && pnpm exec playwright install --with-deps chromium)

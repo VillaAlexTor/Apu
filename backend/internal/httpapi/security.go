@@ -18,18 +18,15 @@ type ResetMailer interface {
 }
 
 type securityStore interface {
-	CreateAuthChallenge(context.Context, string, string, []byte, time.Time) error
+	CreateAuthChallenge(context.Context, identity.User, string, []byte, time.Time) error
 	AuthChallengeByToken(context.Context, string, string) (identity.AuthChallenge, error)
-	SetAuthChallengeSecret(context.Context, string, []byte) error
+	SetAuthChallengeSecret(context.Context, string, []byte) ([]byte, error)
 	RecordAuthChallengeFailure(context.Context, string) error
-	ConsumeAuthChallenge(context.Context, string) error
-	EnableMFA(context.Context, string, []byte, int64, [][]byte) error
-	ConsumeTOTP(context.Context, string, int64) error
-	ConsumeRecoveryCode(context.Context, string, []byte) error
-	CreateMFASession(context.Context, identity.User, []byte, []byte, time.Time) (identity.Session, error)
-	CreatePasswordReset(context.Context, string, []byte, time.Time) error
+	CreateMFASession(context.Context, identity.MFAProof, []byte, []byte, time.Time) (identity.Session, error)
+	CreatePasswordReset(context.Context, identity.User, []byte, time.Time) error
 	ResetPassword(context.Context, string, string) error
-	ChangePassword(context.Context, string, string) error
+	ChangePassword(context.Context, identity.User, string) error
+	RenewSession(context.Context, identity.Session, []byte, []byte, time.Duration) (time.Time, error)
 }
 
 func securityStoreFrom(store identityStore) securityStore {
@@ -37,8 +34,49 @@ func securityStoreFrom(store identityStore) securityStore {
 	return security
 }
 
+var (
+	errReauthMissing = errors.New("current password missing")
+	errReauthFailed  = errors.New("current password invalid")
+	errReauthLimited = errors.New("too many password attempts")
+)
+
+func (server *Server) reauthenticate(r *http.Request, current string) error {
+	user := sessionFromContext(r.Context()).User
+	if current == "" {
+		return errReauthMissing
+	}
+	key := "reauth:" + user.ID
+	if !server.limiter.allow(key) {
+		return errReauthLimited
+	}
+	valid, err := password.Verify(current, user.PasswordHash)
+	if err != nil {
+		return err
+	}
+	if !valid {
+		return errReauthFailed
+	}
+	server.limiter.reset(key)
+	return nil
+}
+
+func writeReauthError(w http.ResponseWriter, err error) bool {
+	switch {
+	case errors.Is(err, errReauthMissing):
+		writeError(w, 400, "invalid_request", "Confirma la acción con tu contraseña actual.")
+	case errors.Is(err, errReauthFailed):
+		writeError(w, 401, "current_password_invalid", "La contraseña actual no es válida.")
+	case errors.Is(err, errReauthLimited):
+		writeError(w, 429, "rate_limited", "Demasiados intentos. Inténtalo más tarde.")
+
+	default:
+		return false
+	}
+	return true
+}
+
 func requiresMFA(user identity.User, memberships []identity.Membership) bool {
-	if user.PlatformRole != nil && *user.PlatformRole == "platform_admin" {
+	if user.MFAEnabled || (user.PlatformRole != nil && *user.PlatformRole == "platform_admin") {
 		return true
 	}
 	for _, membership := range memberships {
@@ -54,7 +92,7 @@ func (server *Server) createSessionResponse(
 	request *http.Request,
 	user identity.User,
 	memberships []identity.Membership,
-	mfaVerified bool,
+	proof *identity.MFAProof,
 	extra map[string]any,
 ) {
 	sessionToken, tokenHash, err := identity.NewSecret()
@@ -69,10 +107,24 @@ func (server *Server) createSessionResponse(
 	}
 	expiresAt := server.now().UTC().Add(server.config.SessionTTL)
 	var session identity.Session
+	mfaVerified := proof != nil
 	if mfaVerified {
-		session, err = server.security.CreateMFASession(request.Context(), user, tokenHash, csrfHash, expiresAt)
+		session, err = server.security.CreateMFASession(request.Context(), *proof, tokenHash, csrfHash, expiresAt)
 	} else {
 		session, err = server.store.CreateSession(request.Context(), user, tokenHash, csrfHash, expiresAt)
+	}
+	if mfaVerified && errors.Is(err, identity.ErrConflict) {
+		_ = server.security.RecordAuthChallengeFailure(request.Context(), proof.Challenge.ID)
+		writeError(writer, http.StatusUnauthorized, "mfa_code_invalid", "El código no es válido, ya fue utilizado o expiró.")
+		return
+	}
+	if errors.Is(err, identity.ErrNotFound) {
+		if mfaVerified {
+			server.invalidMFAChallenge(writer)
+		} else {
+			server.invalidCredentials(writer)
+		}
+		return
 	}
 	if err != nil {
 		server.internalError(writer, request, err)
@@ -86,6 +138,7 @@ func (server *Server) createSessionResponse(
 		"user":      session.PublicUser(),
 		"redirect":  identity.Destination(user, memberships),
 		"csrfToken": csrfToken,
+		"expiresAt": expiresAt,
 	}
 	for key, value := range extra {
 		body[key] = value
@@ -117,14 +170,17 @@ func (server *Server) startMFAEnrollment(writer http.ResponseWriter, request *ht
 			var encrypted []byte
 			encrypted, err = server.mfaEncryptor.Encrypt(secret)
 			if err == nil {
-				err = server.security.SetAuthChallengeSecret(request.Context(), challenge.ID, encrypted)
+				encrypted, err = server.security.SetAuthChallengeSecret(request.Context(), challenge.ID, encrypted)
+				if err == nil {
+					secret, err = server.mfaEncryptor.Decrypt(encrypted)
+				}
 			}
 		}
 	} else {
 		secret, err = server.mfaEncryptor.Decrypt(challenge.PendingSecretEncrypted)
 	}
 	if err != nil {
-		server.internalError(writer, request, err)
+		server.writeSecurityError(writer, request, err)
 		return
 	}
 	writeJSON(writer, http.StatusOK, map[string]string{
@@ -167,21 +223,13 @@ func (server *Server) confirmMFAEnrollment(writer http.ResponseWriter, request *
 		server.internalError(writer, request, err)
 		return
 	}
-	if err := server.security.EnableMFA(request.Context(), challenge.User.ID, challenge.PendingSecretEncrypted, step, recoveryHashes); err != nil {
-		server.writeSecurityError(writer, request, err)
-		return
-	}
-	if err := server.security.ConsumeAuthChallenge(request.Context(), challenge.ID); err != nil {
-		server.writeSecurityError(writer, request, err)
-		return
-	}
+	proof := identity.MFAProof{Challenge: challenge, Step: step, RecoveryHashes: recoveryHashes}
 	memberships, err := server.store.Memberships(request.Context(), challenge.User.ID)
 	if err != nil {
 		server.internalError(writer, request, err)
 		return
 	}
-	challenge.User.MFAEnabled = true
-	server.createSessionResponse(writer, request, challenge.User, memberships, true, map[string]any{"recoveryCodes": recoveryCodes})
+	server.createSessionResponse(writer, request, challenge.User, memberships, &proof, map[string]any{"recoveryCodes": recoveryCodes})
 }
 
 func (server *Server) verifyMFA(writer http.ResponseWriter, request *http.Request) {
@@ -208,27 +256,21 @@ func (server *Server) verifyMFA(writer http.ResponseWriter, request *http.Reques
 		return
 	}
 	step, validTOTP := mfa.VerifyStep(secret, input.Code, server.now())
-	verified := false
-	if validTOTP {
-		verified = server.security.ConsumeTOTP(request.Context(), challenge.User.ID, step) == nil
-	} else if strings.TrimSpace(input.Code) != "" {
-		verified = server.security.ConsumeRecoveryCode(request.Context(), challenge.User.ID, mfa.HashRecoveryCode(input.Code)) == nil
-	}
-	if !verified {
-		_ = server.security.RecordAuthChallengeFailure(request.Context(), challenge.ID)
-		writeError(writer, http.StatusUnauthorized, "mfa_code_invalid", "El código no es válido, ya fue utilizado o expiró.")
-		return
-	}
-	if err := server.security.ConsumeAuthChallenge(request.Context(), challenge.ID); err != nil {
-		server.writeSecurityError(writer, request, err)
-		return
+	proof := identity.MFAProof{Challenge: challenge, Step: step}
+	if !validTOTP {
+		if strings.TrimSpace(input.Code) == "" {
+			_ = server.security.RecordAuthChallengeFailure(request.Context(), challenge.ID)
+			writeError(writer, http.StatusUnauthorized, "mfa_code_invalid", "El código no es válido, ya fue utilizado o expiró.")
+			return
+		}
+		proof.RecoveryHash = mfa.HashRecoveryCode(input.Code)
 	}
 	memberships, err := server.store.Memberships(request.Context(), challenge.User.ID)
 	if err != nil {
 		server.internalError(writer, request, err)
 		return
 	}
-	server.createSessionResponse(writer, request, challenge.User, memberships, true, nil)
+	server.createSessionResponse(writer, request, challenge.User, memberships, &proof, nil)
 }
 
 func (server *Server) requestPasswordReset(writer http.ResponseWriter, request *http.Request) {
@@ -259,19 +301,24 @@ func (server *Server) requestPasswordReset(writer http.ResponseWriter, request *
 			server.internalError(writer, request, tokenErr)
 			return
 		}
-		if err := server.security.CreatePasswordReset(request.Context(), user.ID, tokenHash, server.now().UTC().Add(30*time.Minute)); err != nil {
+		if err := server.security.CreatePasswordReset(request.Context(), user, tokenHash, server.now().UTC().Add(30*time.Minute)); err != nil {
+			if errors.Is(err, identity.ErrNotFound) {
+				writeJSON(writer, http.StatusAccepted, response)
+				return
+			}
 			server.internalError(writer, request, err)
 			return
 		}
-		resetURL := strings.TrimRight(server.config.PasswordResetBaseURL, "/") + "/restablecer?token=" + url.QueryEscape(token)
+		resetURL := strings.TrimRight(server.config.PasswordResetBaseURL, "/") + "/restablecer#token=" + url.QueryEscape(token)
 		if server.config.ResetMailer != nil {
-			go func(recipient, link string) {
-				ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			// Delivery outlives the HTTP response but has its own deadline.
+			go func(parent context.Context, recipient, link, requestID string) {
+				ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), 15*time.Second)
 				defer cancel()
 				if err := server.config.ResetMailer.SendPasswordReset(ctx, recipient, link); err != nil {
-					server.logger.Error("password reset delivery failed", "error", err)
+					server.logger.Error("password reset delivery failed", "request_id", requestID)
 				}
-			}(user.Email, resetURL)
+			}(request.Context(), user.Email, resetURL, request.Header.Get(requestIDHeader))
 		}
 		if server.config.ExposeDevelopmentTokens {
 			response["developmentResetToken"] = token
@@ -308,6 +355,48 @@ func (server *Server) confirmPasswordReset(writer http.ResponseWriter, request *
 	}
 	server.clearAuthCookies(writer)
 	writeJSON(writer, http.StatusOK, map[string]string{"status": "password_reset"})
+}
+
+func (server *Server) renewSession(w http.ResponseWriter, r *http.Request) {
+	if server.security == nil {
+		server.internalError(w, r, errors.New("security store is unavailable"))
+		return
+	}
+	var input struct {
+		CurrentPassword string `json:"currentPassword"`
+	}
+	if err := decodeJSON(w, r, &input); err != nil {
+		writeError(w, 400, "invalid_request", "Revisa los datos de la solicitud.")
+		return
+	}
+	if err := server.reauthenticate(r, input.CurrentPassword); err != nil {
+		if !writeReauthError(w, err) {
+			server.internalError(w, r, err)
+		}
+		return
+	}
+	sessionToken, tokenHash, err := identity.NewSecret()
+	if err != nil {
+		server.internalError(w, r, err)
+		return
+	}
+	csrfToken, csrfHash, err := identity.NewSecret()
+	if err != nil {
+		server.internalError(w, r, err)
+		return
+	}
+	expiry, err := server.security.RenewSession(r.Context(), sessionFromContext(r.Context()), tokenHash, csrfHash, server.config.SessionTTL)
+	switch {
+	case errors.Is(err, identity.ErrNotFound):
+		writeError(w, 401, "unauthorized", "La sesión cambió o venció. Vuelve a entrar.")
+	case errors.Is(err, identity.ErrConflict):
+		writeError(w, 409, "session_limit", "Esta sesión alcanzó su duración máxima. Para continuar después del vencimiento, vuelve a iniciar sesión.")
+	case err != nil:
+		server.internalError(w, r, err)
+	default:
+		server.setAuthCookies(w, sessionToken, csrfToken, expiry)
+		writeJSON(w, 200, map[string]any{"expiresAt": expiry})
+	}
 }
 
 func (server *Server) changePassword(writer http.ResponseWriter, request *http.Request) {
@@ -347,7 +436,12 @@ func (server *Server) changePassword(writer http.ResponseWriter, request *http.R
 		server.writePasswordPolicyError(writer, err)
 		return
 	}
-	if err := server.security.ChangePassword(request.Context(), session.User.ID, passwordHash); err != nil {
+	if err := server.security.ChangePassword(request.Context(), session.User, passwordHash); err != nil {
+		if errors.Is(err, identity.ErrNotFound) {
+			server.clearAuthCookies(writer)
+			server.invalidCredentials(writer)
+			return
+		}
 		server.internalError(writer, request, err)
 		return
 	}

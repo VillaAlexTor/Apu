@@ -178,9 +178,11 @@ El MVP utiliza PostgreSQL para coordinar el trabajo entre procesos.
   `FOR UPDATE SKIP LOCKED`.
 - PostgreSQL coordina los [límites de intentos](limites-compartidos.md)
   mediante un contador por operación y sujeto.
-- Los avisos por WebSocket se distribuyen dentro de cada proceso de la API.
+- [WebSocket entre servidores](eventos.md#websocket) utiliza `LISTEN` y
+  `NOTIFY` de PostgreSQL para avisar de cambios y reservas con vencimiento
+  para limitar conexiones activas.
 
-Se evaluará Redis si hace falta distribuir eventos, presencia o caché.
+Se evaluará Redis si hacen falta otros requisitos de presencia o caché.
 
 ## 8. Android
 

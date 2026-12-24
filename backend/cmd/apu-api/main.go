@@ -27,6 +27,7 @@ import (
 	"github.com/VillaAlexTor/Apu/backend/internal/mailer"
 	"github.com/VillaAlexTor/Apu/backend/internal/maintenance"
 	"github.com/VillaAlexTor/Apu/backend/internal/mfa"
+	"github.com/VillaAlexTor/Apu/backend/internal/realtime"
 	"github.com/VillaAlexTor/Apu/backend/internal/subscription"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -111,6 +112,12 @@ func run(logger *slog.Logger) error {
 		return fmt.Errorf("create http api: %w", err)
 	}
 
+	stopEvents, err := api.StartRealtime(rootContext, pool, cfg.mfaKey)
+	if err != nil {
+		return errors.New("cannot initialize realtime delivery")
+	}
+	defer stopEvents()
+
 	server := &http.Server{
 		Addr:              cfg.httpAddress,
 		Handler:           api.Handler(healthHandler(), readinessHandler(counters)),
@@ -133,7 +140,11 @@ func run(logger *slog.Logger) error {
 		case <-cleanup.C:
 			ctx, cancel := context.WithTimeout(rootContext, 2*time.Second)
 			_, err := maintenance.ExpireAttempts(ctx, pool)
+			slotErr := realtime.ExpireSlots(ctx, pool)
 			cancel()
+			if slotErr != nil && rootContext.Err() == nil {
+				logger.Warn("could not expire websocket slots")
+			}
 			if err != nil && rootContext.Err() == nil {
 				logger.Warn("could not expire attempt counters")
 			}

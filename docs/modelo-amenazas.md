@@ -39,6 +39,8 @@
 | T-12 | Denial of service | Una suspensión sobrevive al proceso de APU | registro privado previo, alarma de recuperación y liberación al abrir la app | [pruebas del laboratorio administrado](android-bloqueo-administrado.md) |
 | T-13 | Spoofing | Una pausa oculta otra aplicación o se confunde con una pantalla del sistema | marca visible, selección inicial vacía, exclusión de aplicaciones esenciales, salida permanente y navegación de Android | [pruebas de APU Personal](android-bloqueo-personal.md) |
 | T-14 | Information disclosure | Se comparten datos del primer plano o se mezclan reglas al vincular el teléfono | selección en memoria, reglas separadas sin copia de seguridad, fin de la sesión al vincular y sin envío automático | pruebas de cambio de vínculo y de permisos |
+| T-15 | Information disclosure | Una conexión sobrevive a la retirada de permisos en otra réplica | [Avisos cifrados y revalidación](eventos.md#websocket) antes de cada envío y en cada latido | Cierre remoto por revocación, cambio de credencial y recuperación del receptor |
+| T-16 | Denial of service | Exceso de conexiones al repartir aperturas entre servidores | Seis reservas por usuario en PostgreSQL, con vencimiento y renovación por titular | 24 aperturas simultáneas y reutilización sin interferencias de la reserva anterior |
 
 ## Requisitos mínimos antes de datos reales
 

@@ -33,7 +33,7 @@ independientes. Nunca se reutilizan secretos entre entornos.
 | `APU_TRUSTED_PROXY_CIDRS` | API | no | lista de redes CIDR separadas por comas. Vacía por defecto. Solo se acepta una IP en `X-Forwarded-For` desde esos intermediarios. Ver [límites compartidos](limites-compartidos.md) |
 | `APU_COOKIE_SECURE` | API | sí | exige cookies HTTPS; obligatorio en producción |
 | `APU_SESSION_TTL` | API | sí | duración de la sesión humana (`12h` por defecto local) |
-| `APU_MFA_ENCRYPTION_KEY` | API | staging y producción | clave de 32 bytes en base64 sin relleno, idéntica en todas las réplicas. Cifra secretos TOTP y se usa para derivar una clave exclusiva para los contadores |
+| `APU_MFA_ENCRYPTION_KEY` | API | staging y producción | clave de 32 bytes en base64 sin relleno, idéntica en todas las réplicas. Cifra secretos TOTP y permite derivar claves independientes para contadores y [avisos entre servidores](eventos.md#websocket) |
 | `APU_PASSWORD_RESET_BASE_URL` | API | no | toma `APU_ALLOWED_ORIGIN` por defecto. En staging y producción debe coincidir con ese origen HTTPS. Se permite una barra final |
 | `APU_EXPOSE_DEVELOPMENT_TOKENS` | API | solo local | permite mostrar el token de recuperación para pruebas locales |
 | `APU_SMTP_ADDRESS` | API | producción | servidor y puerto SMTP con STARTTLS |

@@ -21,6 +21,7 @@ import (
 	"github.com/VillaAlexTor/Apu/backend/internal/identity"
 	"github.com/VillaAlexTor/Apu/backend/internal/location"
 	"github.com/VillaAlexTor/Apu/backend/internal/maintenance"
+	"github.com/VillaAlexTor/Apu/backend/internal/realtime"
 	"github.com/VillaAlexTor/Apu/backend/internal/subscription"
 	"github.com/coder/websocket"
 )
@@ -58,6 +59,7 @@ func TestLocationPostgres(t *testing.T) {
 		slog.New(slog.NewJSONHandler(&logs, nil)), Config{Attempts: testAttempts(t, pool), Locations: store, AllowedOrigin: "http://localhost:3001"})
 	check(err, nil)
 	h := server.Handler(http.NotFound, http.NotFound)
+	startTestEvents(t, server, pool)
 	seedSession(t, pool, testUserID, "tutor", false)
 	const devices = testTenantPath + testTenantA + "/families/" + testFamilyID + "/devices"
 	const panel = devices + "/" + id
@@ -105,7 +107,8 @@ func TestLocationPostgres(t *testing.T) {
 		t.Fatal("active consent not visible")
 	}
 	check(store.Decide(ctx, id, consent, true, grant), device.ErrProof)
-	httpServer := httptest.NewServer(h)
+	// The installation and the live panel use different API processes' state.
+	_, httpServer := viewerInstance(t, secondPool(t, pool))
 	defer httpServer.Close()
 	eventsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") + panel + "/locations/events"
 	dial := func(origin string) (*websocket.Conn, *http.Response, error) {
@@ -225,7 +228,7 @@ func TestLocationPostgres(t *testing.T) {
 	}
 	exec("ALTER TABLE audit_log DROP CONSTRAINT fail_read")
 	exec("DELETE FROM family_guardians WHERE user_id=$1", testUserID)
-	server.live.notify(id, "")
+	server.live.publish(realtime.Device, id)
 	if _, err := read(); websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
 		t.Fatalf("stream remained open after removal: %v", err)
 	}

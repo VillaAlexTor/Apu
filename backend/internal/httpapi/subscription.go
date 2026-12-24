@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/VillaAlexTor/Apu/backend/internal/realtime"
 	"github.com/VillaAlexTor/Apu/backend/internal/subscription"
 	"github.com/go-chi/chi/v5"
 )
@@ -48,6 +49,9 @@ func (server *Server) subscriptionHandler(platform bool, endpoint subscriptionEn
 				server.internalError(w, r, err)
 			}
 			return
+		}
+		if r.Method != http.MethodGet {
+			server.live.publish(realtime.Tenant, tenantID)
 		}
 		writeJSON(w, http.StatusOK, result)
 	}

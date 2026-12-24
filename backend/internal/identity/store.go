@@ -147,6 +147,26 @@ func (store *Store) createSession(
 	return session, nil
 }
 
+// ViewerSession checks the original credential without writing last_seen_at
+// for autonomous heartbeats or loading the password hash and CSRF secret.
+func (store *Store) ViewerSession(ctx context.Context, id string, digest [32]byte) (Session, error) {
+	var s Session
+	err := store.pool.QueryRow(ctx, `SELECT s.id::text, u.id::text, u.platform_role,
+            u.mfa_enabled_at IS NOT NULL, s.mfa_verified_at IS NOT NULL
+        FROM sessions s JOIN users u ON u.id=s.user_id
+        WHERE s.id=$1 AND s.token_hash=$2 AND s.revoked_at IS NULL
+          AND s.expires_at > clock_timestamp() AND u.status='active'`, id, digest[:]).
+		Scan(&s.ID, &s.User.ID, &s.User.PlatformRole, &s.User.MFAEnabled, &s.MFAVerified)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Session{}, ErrNotFound
+	}
+	if err != nil {
+		return Session{}, err
+	}
+	s.Memberships, err = store.Memberships(ctx, s.User.ID)
+	return s, err
+}
+
 func (store *Store) SessionByToken(ctx context.Context, token string) (Session, error) {
 	tokenHash := sha256.Sum256([]byte(token))
 	var session Session

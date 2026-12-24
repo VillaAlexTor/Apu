@@ -69,3 +69,20 @@ no deben incluir el código ni la aplicación elegida. Una consulta del
 teléfono solo acredita la solicitud del contenido disponible.
 El aviso WebSocket `refresh` solo indica que hay que volver a consultar.
 
+## Receptor de avisos
+
+Cada réplica registra una sesión `apu-realtime` en PostgreSQL. Supervisa
+los avisos `realtime listener disconnected` y `realtime listener unavailable`
+seguidos de `realtime listener connected` al recuperar la escucha. Las
+advertencias `realtime notification not delivered` indican que un cambio
+ya confirmado puede tardar hasta la siguiente lectura del panel en aparecer.
+No repitas la operación de escritura por esa advertencia.
+
+Una respuesta `503 stream_unavailable` al abrir el WebSocket indica que
+falló la escucha o la reserva. `/readyz` comprueba la disponibilidad para
+HTTP y puede seguir en verde mientras el panel funciona mediante consultas.
+Comprueba la migración `00016`, los permisos de la tabla y el modo de
+agrupación por sesión. Verifica también las versiones del secreto y la
+sincronización horaria entre instancias. No registres el contenido de los
+avisos, los datos de las reservas ni las cabeceras de sesión.
+

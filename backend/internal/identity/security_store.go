@@ -198,11 +198,11 @@ func (store *Store) CreatePasswordReset(ctx context.Context, user User, tokenHas
 	return tx.Commit(ctx)
 }
 
-func (store *Store) ResetPassword(ctx context.Context, token, passwordHash string) error {
+func (store *Store) ResetPassword(ctx context.Context, token, passwordHash string) (string, error) {
 	digest := sha256.Sum256([]byte(token))
 	tx, err := store.pool.Begin(ctx)
 	if err != nil {
-		return fmt.Errorf("begin password reset completion: %w", err)
+		return "", fmt.Errorf("begin password reset completion: %w", err)
 	}
 	defer tx.Rollback(ctx)
 	var resetID, userID string
@@ -213,23 +213,26 @@ func (store *Store) ResetPassword(ctx context.Context, token, passwordHash strin
         FOR UPDATE OF u
 	`, digest[:]).Scan(&resetID, &userID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrNotFound
+		return "", ErrNotFound
 	}
 	if err != nil {
-		return fmt.Errorf("resolve password reset: %w", err)
+		return "", fmt.Errorf("resolve password reset: %w", err)
 	}
 	tag, err := tx.Exec(ctx, `UPDATE password_reset_tokens SET used_at=clock_timestamp()
         WHERE id=$1 AND used_at IS NULL AND expires_at>clock_timestamp()`, resetID)
 	if err != nil {
-		return fmt.Errorf("consume password reset: %w", err)
+		return "", fmt.Errorf("consume password reset: %w", err)
 	}
 	if tag.RowsAffected() != 1 {
-		return ErrNotFound
+		return "", ErrNotFound
 	}
 	if err := replacePassword(ctx, tx, userID, passwordHash, "auth.password_reset.completed"); err != nil {
-		return err
+		return "", err
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return "", err
+	}
+	return userID, nil
 }
 
 func (store *Store) ChangePassword(ctx context.Context, user User, passwordHash string) error {

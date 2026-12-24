@@ -11,6 +11,7 @@ import (
 	"github.com/VillaAlexTor/Apu/backend/internal/identity"
 	"github.com/VillaAlexTor/Apu/backend/internal/mfa"
 	"github.com/VillaAlexTor/Apu/backend/internal/password"
+	"github.com/VillaAlexTor/Apu/backend/internal/realtime"
 )
 
 type ResetMailer interface {
@@ -24,7 +25,7 @@ type securityStore interface {
 	RecordAuthChallengeFailure(context.Context, string) error
 	CreateMFASession(context.Context, identity.MFAProof, []byte, []byte, time.Time) (identity.Session, error)
 	CreatePasswordReset(context.Context, identity.User, []byte, time.Time) error
-	ResetPassword(context.Context, string, string) error
+	ResetPassword(context.Context, string, string) (string, error)
 	ChangePassword(context.Context, identity.User, string) error
 	RenewSession(context.Context, identity.Session, []byte, []byte, time.Duration) (time.Time, error)
 }
@@ -374,7 +375,8 @@ func (server *Server) confirmPasswordReset(writer http.ResponseWriter, request *
 		server.writePasswordPolicyError(writer, err)
 		return
 	}
-	if err := server.security.ResetPassword(request.Context(), input.Token, passwordHash); err != nil {
+	userID, err := server.security.ResetPassword(request.Context(), input.Token, passwordHash)
+	if err != nil {
 		if errors.Is(err, identity.ErrNotFound) {
 			writeError(writer, http.StatusBadRequest, "reset_invalid", "El enlace no es válido o ya expiró.")
 			return
@@ -382,6 +384,7 @@ func (server *Server) confirmPasswordReset(writer http.ResponseWriter, request *
 		server.internalError(writer, request, err)
 		return
 	}
+	server.live.publish(realtime.User, userID)
 	server.clearAuthCookies(writer)
 	writeJSON(writer, http.StatusOK, map[string]string{"status": "password_reset"})
 }
@@ -423,6 +426,7 @@ func (server *Server) renewSession(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		server.internalError(w, r, err)
 	default:
+		server.live.publish(realtime.Session, sessionFromContext(r.Context()).ID)
 		server.setAuthCookies(w, sessionToken, csrfToken, expiry)
 		writeJSON(w, 200, map[string]any{"expiresAt": expiry})
 	}
@@ -471,6 +475,7 @@ func (server *Server) changePassword(writer http.ResponseWriter, request *http.R
 		server.internalError(writer, request, err)
 		return
 	}
+	server.live.publish(realtime.User, session.User.ID)
 	server.clearAuthCookies(writer)
 	writer.WriteHeader(http.StatusNoContent)
 }

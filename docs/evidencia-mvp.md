@@ -291,11 +291,28 @@ El laboratorio usó contenedores locales. Queda pendiente validar la red,
 los certificados y los proxies del despliegue real. Consulta la
 [guía operativa](limites-compartidos.md).
 
+## Avisos entre servidores
+
+El 24 de diciembre de 2026 se probó la API 0.14.0 y la migración `00016`
+en PostgreSQL 17 y 18. Las [pruebas de integración](../backend/internal/httpapi/realtime_integration_test.go)
+usan bases sintéticas y conexiones independientes.
+
+- Dos instancias compartieron el cupo de seis reservas ante 24 solicitudes
+  concurrentes. Con seis WebSockets abiertos entre ubicación e informes,
+  ambas rechazaron el siguiente. Cerrar sesión terminó los seis canales.
+- Se comprobó la reconexión tras interrumpir el receptor de PostgreSQL,
+  la entrega tras reconectar y la retirada de acceso. También se probó
+  el cambio de credencial de una sesión y el cierre ordenado del servidor.
+- En un ensayo adicional con dos procesos de la API en Docker, un panel
+  conectado a B recibió `refresh` al actualizar la asignación desde A tras
+  28 segundos de espera. Al retirar al tutor desde A, B cerró con `1008`.
+
+Queda pendiente probar el balanceador y las condiciones de red reales.
+
 ## Pendiente antes de aceptar el MVP
 
 Quedan las pruebas en staging y en hardware físico con permisos denegados,
 ubicación aproximada, consumo de batería, desconexiones prolongadas y
 restricciones del fabricante. También quedan las revisiones de seguridad,
 privacidad, recuperación de claves y distribución. El mapa incorpora capas
-urbanas locales de Bolivia. El WebSocket solo distribuye avisos dentro
-de una instancia de API. No se han activado cobros ni comandos remotos.
+urbanas locales de Bolivia. No se han activado cobros ni comandos remotos.

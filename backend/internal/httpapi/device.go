@@ -8,6 +8,7 @@ import (
 
 	"github.com/VillaAlexTor/Apu/backend/internal/device"
 	"github.com/VillaAlexTor/Apu/backend/internal/family"
+	"github.com/VillaAlexTor/Apu/backend/internal/realtime"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -109,7 +110,7 @@ func (server *Server) revokeDevice(w http.ResponseWriter, r *http.Request, actor
 	if err := server.devices.Revoke(r.Context(), actor, chi.URLParam(r, "familyID"), chi.URLParam(r, "deviceID")); err != nil {
 		return err
 	}
-	server.live.notify(strings.ToLower(chi.URLParam(r, "deviceID")), "")
+	server.live.publish(realtime.Device, chi.URLParam(r, "deviceID"))
 	w.WriteHeader(204)
 	return nil
 }
@@ -175,7 +176,7 @@ func (server *Server) installation(action string) http.HandlerFunc {
 			result = signed
 			if action == "disconnect" {
 				if err == nil {
-					server.live.notify(id, "")
+					server.live.publish(realtime.Device, id)
 				}
 				status = 204
 			}

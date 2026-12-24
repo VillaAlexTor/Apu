@@ -8,6 +8,7 @@ import (
 
 	"github.com/VillaAlexTor/Apu/backend/internal/device"
 	"github.com/VillaAlexTor/Apu/backend/internal/family"
+	"github.com/VillaAlexTor/Apu/backend/internal/realtime"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -69,7 +70,7 @@ func (s *Server) phoneUsage(erase bool) http.HandlerFunc {
 		var tooLarge *http.MaxBytesError
 		switch {
 		case err == nil:
-			s.live.invalidate(usageTopic, id, "")
+			s.live.publish(realtime.Usage, id)
 			w.WriteHeader(http.StatusNoContent)
 		case errors.As(err, &tooLarge):
 			writeError(w, 413, "payload_too_large", "El informe supera el tamaño permitido.")

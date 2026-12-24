@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/VillaAlexTor/Apu/backend/internal/family"
+	"github.com/VillaAlexTor/Apu/backend/internal/realtime"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -172,7 +173,7 @@ func (server *Server) setGuardian(w http.ResponseWriter, r *http.Request, actor 
 	if err := server.families.SetGuardian(r.Context(), actor, chi.URLParam(r, "familyID"), chi.URLParam(r, "userID"), r.Method == http.MethodPut); err != nil {
 		return err
 	}
-	server.live.notify("", strings.ToLower(chi.URLParam(r, "familyID")))
+	server.live.publish(realtime.Family, chi.URLParam(r, "familyID"))
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }

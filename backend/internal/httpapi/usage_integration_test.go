@@ -59,6 +59,7 @@ func TestUsagePostgres(t *testing.T) {
 		s, err := New(identity.NewStore(pool), family.NewStore(pool), subscription.NewStore(pool, time.Hour, false), store,
 			slog.New(slog.NewJSONHandler(&logs, nil)), Config{Attempts: testAttempts(t, pool), Reports: repo, AllowedOrigin: "http://localhost:3001"})
 		must(err)
+		startTestEvents(t, s, pool)
 		return s.Handler(http.NotFound, http.NotFound)
 	}
 	h := handler(reports)
@@ -227,7 +228,7 @@ func TestUsagePostgres(t *testing.T) {
 	must(e)
 	read(panel+"?day=x", 400)
 	read(strings.Replace(panel, testTenantA, testTenantB, 1), 403)
-	httpServer := httptest.NewServer(h)
+	_, httpServer := viewerInstance(t, secondPool(t, pool))
 	defer httpServer.Close()
 	connect := func(origin string) (*websocket.Conn, *http.Response, error) {
 		dialCtx, cancel := context.WithTimeout(ctx, 5*time.Second)

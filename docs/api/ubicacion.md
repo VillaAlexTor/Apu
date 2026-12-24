@@ -64,10 +64,11 @@ El WebSocket exige la misma sesión, el origen exacto del panel y una solicitud
 o autorización vigente. Revalida los permisos antes de notificar y cada 25
 segundos. Ubicación y tiempo de uso comparten un máximo de 120 intentos
 de apertura por usuario en cinco minutos entre todos los servidores.
-Cada proceso admite seis conexiones activas por usuario y 2048 en total.
+Todas las instancias comparten seis conexiones activas por usuario.
+Cada proceso admite 2.048 en total.
 El aviso nunca contiene coordenadas. El panel vuelve a leer por HTTP y, si se
-pierde la conexión, recurre a consultas periódicas. Para más de una instancia
-hará falta distribuir las notificaciones entre los procesos.
+pierde la conexión, recurre a consultas periódicas. Los
+[avisos entre servidores](../eventos.md#websocket) usan PostgreSQL.
 
 ## Autorización de Android
 

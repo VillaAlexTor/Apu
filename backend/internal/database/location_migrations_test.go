@@ -86,7 +86,7 @@ func TestConcurrentMigrationStartup(t *testing.T) {
 			}
 			defer pool.Close()
 			var n int
-			if err := pool.QueryRow(ctx, "SELECT count(*) FROM goose_db_version WHERE version_id=15 AND is_applied").Scan(&n); err != nil || n != 1 {
+			if err := pool.QueryRow(ctx, "SELECT count(*) FROM goose_db_version WHERE version_id=16 AND is_applied").Scan(&n); err != nil || n != 1 {
 				t.Errorf("concurrent migration: count=%d err=%v", n, err)
 			}
 		})

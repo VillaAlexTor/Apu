@@ -20,6 +20,7 @@ import (
 	"github.com/VillaAlexTor/Apu/backend/internal/identity"
 	"github.com/VillaAlexTor/Apu/backend/internal/mfa"
 	"github.com/VillaAlexTor/Apu/backend/internal/password"
+	"github.com/VillaAlexTor/Apu/backend/internal/realtime"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -30,6 +31,7 @@ type identityStore interface {
 	Memberships(context.Context, string) ([]identity.Membership, error)
 	CreateSession(context.Context, identity.User, []byte, []byte, time.Time) (identity.Session, error)
 	SessionByToken(context.Context, string) (identity.Session, error)
+	ViewerSession(context.Context, string, [32]byte) (identity.Session, error)
 	RevokeSession(context.Context, identity.Session) error
 }
 
@@ -47,7 +49,7 @@ type Config struct {
 	ExposeDevelopmentTokens bool
 }
 
-const Version = "0.13.0"
+const Version = "0.14.0"
 
 type Server struct {
 	live              changes
@@ -289,6 +291,7 @@ func (server *Server) logout(writer http.ResponseWriter, request *http.Request) 
 		server.internalError(writer, request, err)
 		return
 	}
+	server.live.publish(realtime.Session, session.ID)
 	server.clearAuthCookies(writer)
 	writer.WriteHeader(http.StatusNoContent)
 }

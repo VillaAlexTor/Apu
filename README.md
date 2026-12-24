@@ -131,7 +131,7 @@ o posterior y la versión de depuración.
 | Capa | Tecnología |
 |---|---|
 | **App hija** | Kotlin, Jetpack Compose, WorkManager, Room (cola local), Retrofit/OkHttp |
-| **Backend** | Go, Chi, pgx, sesiones opacas, WebSocket (`gorilla/websocket`) |
+| **Backend** | Go, Chi, pgx, sesiones opacas, WebSocket (`coder/websocket`) |
 | **Base de datos** | PostgreSQL |
 | **Panel web** | Next.js, React, TypeScript, Tailwind CSS, shadcn/ui, Zustand |
 | **Push / comandos** | Firebase Cloud Messaging (FCM) |
@@ -294,7 +294,8 @@ Consulta los [permisos y ejemplos de familias](docs/api/README.md#familias-y-tut
 Las rutas de [emparejamiento y revocación](docs/api/emparejamiento.md) también
 están disponibles. El [contrato de ubicación](docs/api/ubicacion.md) incluye
 consentimiento, lotes firmados, historial, zonas y actualizaciones por
-WebSocket. El [ensayo de tiempo de uso](docs/api/tiempo-de-uso.md) añade
+[WebSocket entre servidores](docs/eventos.md#websocket).
+El [ensayo de tiempo de uso](docs/api/tiempo-de-uso.md) añade
 `POST /devices/{deviceId}/usage` y `POST /devices/{deviceId}/usage/erase`.
 Los miembros autorizados consultan
 `GET /tenants/{tenantId}/families/{familyId}/devices/{deviceId}/usage`.

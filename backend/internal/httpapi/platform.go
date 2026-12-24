@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/VillaAlexTor/Apu/backend/internal/identity"
+	"github.com/VillaAlexTor/Apu/backend/internal/realtime"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -157,6 +158,7 @@ func (server *Server) setTenantStatus(writer http.ResponseWriter, request *http.
 		server.writePlatformError(writer, request, err, "No se pudo cambiar el estado de la organización.")
 		return
 	}
+	server.live.publish(realtime.Tenant, chi.URLParam(request, "tenantID"))
 	writeJSON(writer, http.StatusOK, map[string]string{"status": input.Status})
 }
 
@@ -257,6 +259,7 @@ func (server *Server) setUserStatus(writer http.ResponseWriter, request *http.Re
 		server.writePlatformError(writer, request, err, "No se puede cambiar el estado de esta cuenta.")
 		return
 	}
+	server.live.publish(realtime.User, chi.URLParam(request, "userID"))
 	writeJSON(writer, http.StatusOK, map[string]string{"status": input.Status})
 }
 
@@ -276,6 +279,7 @@ func (server *Server) revokeUserSessions(writer http.ResponseWriter, request *ht
 		server.writePlatformError(writer, request, err, "No se pudieron revocar las sesiones.")
 		return
 	}
+	server.live.publish(realtime.User, chi.URLParam(request, "userID"))
 	writeJSON(writer, http.StatusOK, map[string]int64{"revokedSessions": count})
 }
 
@@ -302,6 +306,7 @@ func (server *Server) setMembershipRole(writer http.ResponseWriter, request *htt
 		server.writePlatformError(writer, request, err, "No se pudo actualizar el rol.")
 		return
 	}
+	server.live.publish(realtime.User, chi.URLParam(request, "userID"))
 	writeJSON(writer, http.StatusOK, map[string]string{"role": input.Role})
 }
 

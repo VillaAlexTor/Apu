@@ -178,7 +178,7 @@ func TestLoginRevocationPostgres(t *testing.T) {
 				}
 				err = users.SetUserStatus(ctx, operator, user.ID, "active")
 			case "reset":
-				err = users.ResetPassword(ctx, action+"-reset", "reset")
+				_, err = users.ResetPassword(ctx, action+"-reset", "reset")
 			}
 			if err != nil {
 				t.Fatal(err)
@@ -193,7 +193,8 @@ func TestLoginRevocationPostgres(t *testing.T) {
 			denied(err)
 			_, err = users.AuthChallengeByToken(ctx, action+"-otp", "mfa_enroll")
 			denied(err)
-			denied(users.ResetPassword(ctx, action+"-reset", "stale"))
+			_, resetErr := users.ResetPassword(ctx, action+"-reset", "stale")
+			denied(resetErr)
 			denied(users.ChangePassword(ctx, user, "stale"))
 			denied(users.CreateAuthChallenge(ctx, user, "mfa_enroll", testDigest("stale"), expires))
 			_, err = users.CreateSession(ctx, user, testDigest("stale"), testDigest("csrf"), expires)

@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: APU API
-  version: 0.13.0
+  version: 0.14.0
   description: Contrato versionado de la API de APU.
   license:
     name: Uso privado; todos los derechos reservados
@@ -1249,10 +1249,10 @@ paths:
       operationId: watchLocation
       summary: Abrir un WebSocket de actualización sin coordenadas
       security: [{sessionCookie: []}]
-      description: Requiere Origin exacto. Cada mensaje refresh indica que se debe consultar el recurso HTTP.
+      description: Requiere Origin exacto. Cada mensaje refresh indica que se debe consultar el recurso HTTP. Comparte seis conexiones por usuario entre instancias y módulos. El cierre 1008 exige volver a comprobar el acceso.
       responses:
         '503':
-          $ref: '#/components/responses/LimitsUnavailable'
+          $ref: '#/components/responses/StreamUnavailable'
         '101':
           description: Conexión WebSocket establecida
         '400':
@@ -1264,7 +1264,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '429':
-          description: Demasiadas conexiones
+          $ref: '#/components/responses/StreamLimit'
   /tenants/{tenantId}/families/{familyId}/devices/{deviceId}/geofences:
     parameters:
       - $ref: '#/components/parameters/TenantId'
@@ -1437,10 +1437,10 @@ paths:
       operationId: watchUsage
       summary: Recibir un aviso al cambiar los informes de un dispositivo
       security: [{sessionCookie: []}]
-      description: Se exige Origin exacto y autorización de lectura. El único mensaje es refresh.
+      description: Se exige Origin exacto y autorización de lectura. El único mensaje es refresh. Comparte seis conexiones por usuario entre instancias y módulos. El cierre 1008 exige volver a comprobar el acceso.
       responses:
         '503':
-          $ref: '#/components/responses/LimitsUnavailable'
+          $ref: '#/components/responses/StreamUnavailable'
         '101':
           description: Conexión WebSocket establecida
         '400':
@@ -1452,7 +1452,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '429':
-          description: Demasiadas conexiones
+          $ref: '#/components/responses/StreamLimit'
   /tenants/{tenantId}/families/{familyId}/devices/{deviceId}/usage/proposal:
     parameters:
       - $ref: '#/components/parameters/TenantId'
@@ -1766,6 +1766,18 @@ components:
       headers:
         Retry-After:
           description: Segundos de espera antes del siguiente intento.
+          schema: {type: integer, minimum: 1}
+    StreamLimit:
+      description: Límite de aperturas o de conexiones simultáneas alcanzado.
+      headers:
+        Retry-After:
+          description: Segundos de espera antes de volver a conectar.
+          schema: {type: integer, minimum: 1}
+    StreamUnavailable:
+      description: No se pudo comprobar el límite (limits_unavailable) o iniciar el canal (stream_unavailable). Consultar el recurso por HTTP.
+      headers:
+        Retry-After:
+          description: Segundos de espera antes de volver a conectar.
           schema: {type: integer, minimum: 1}
     LimitsUnavailable:
       description: No se pudo comprobar el límite compartido (limits_unavailable).

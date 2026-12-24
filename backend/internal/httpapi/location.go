@@ -14,6 +14,7 @@ import (
 	"github.com/VillaAlexTor/Apu/backend/internal/device"
 	"github.com/VillaAlexTor/Apu/backend/internal/family"
 	"github.com/VillaAlexTor/Apu/backend/internal/location"
+	"github.com/VillaAlexTor/Apu/backend/internal/realtime"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -55,7 +56,7 @@ func (s *Server) manageZone(w http.ResponseWriter, r *http.Request, a family.Act
 		if err != nil {
 			return err
 		}
-		s.live.invalidate(locationTopic, id, "")
+		s.live.publish(realtime.Location, id)
 		w.WriteHeader(http.StatusNoContent)
 		return nil
 	}
@@ -72,7 +73,7 @@ func (s *Server) manageZone(w http.ResponseWriter, r *http.Request, a family.Act
 	if err != nil {
 		return err
 	}
-	s.live.invalidate(locationTopic, id, "")
+	s.live.publish(realtime.Location, id)
 	writeJSON(w, http.StatusCreated, fence)
 	return nil
 }
@@ -90,7 +91,7 @@ func (s *Server) manageLocation(w http.ResponseWriter, r *http.Request, a family
 		if err := s.devices.Stop(r.Context(), a, familyID, id, consent); err != nil {
 			return err
 		}
-		s.live.invalidate(locationTopic, id, "")
+		s.live.publish(realtime.Location, id)
 		w.WriteHeader(http.StatusNoContent)
 		return nil
 	}
@@ -237,7 +238,7 @@ func (s *Server) phoneLocation(action string) http.HandlerFunc {
 		var tooLarge *http.MaxBytesError
 		switch {
 		case err == nil:
-			s.live.invalidate(locationTopic, id, "")
+			s.live.publish(realtime.Location, id)
 			if action == "upload" {
 				w.WriteHeader(http.StatusAccepted)
 			} else {

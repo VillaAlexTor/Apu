@@ -93,7 +93,8 @@ Una fila vencida se reutiliza de inmediato. Cada proceso retira hasta 1.000
 filas vencidas por minuto y omite las bloqueadas. Para acumulaciones mayores
 se puede usar el [mantenimiento por lotes](docker.md).
 
-La capacidad de cuatro cálculos de contraseña simultáneos y los topes de
-conexiones WebSocket activas se aplican por proceso. Los avisos WebSocket
-siguen siendo locales. Mantén los controles de tráfico en el perímetro y
-dimensiona también las conexiones a PostgreSQL para el total de instancias.
+Cada proceso admite cuatro cálculos de contraseña simultáneos y 2.048
+conexiones WebSocket activas. El máximo de seis conexiones por usuario se
+comparte entre instancias desde la [API 0.14.0](eventos.md#websocket).
+Mantén los controles de tráfico en el perímetro y reserva una sesión de
+PostgreSQL adicional por servidor para los avisos.

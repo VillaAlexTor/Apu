@@ -165,6 +165,22 @@ ventanas de todas las instancias. La reversión descarta los contadores
 en curso y requiere retirar primero todos los procesos que los usan.
 Consulta el [procedimiento de despliegue](limites-compartidos.md).
 
+## Conexiones del panel
+
+`00016_websocket_slots.sql` crea `websocket_slots` con seis posiciones
+por usuario. Una reserva contiene la referencia al usuario, la posición,
+un UUID nuevo y el vencimiento. El reloj de PostgreSQL determina si se
+puede renovar o reutilizar. Las filas vencidas se eliminan en lotes de
+hasta 1.000 por minuto y por proceso.
+
+La tabla es `UNLOGGED`. Las reservas son temporales y se pueden perder
+tras un fallo de PostgreSQL o al cambiar de primario. Una conexión sin
+reserva válida se cierra en la siguiente comprobación. Conserva el esquema
+y [excluye los datos de la tabla](https://www.postgresql.org/docs/18/app-pgdump.html)
+con `pg_dump --exclude-table-data=public.websocket_slots` para las copias
+lógicas. Antes de revertir la migración, retira del tráfico las instancias
+que usan los [avisos distribuidos](eventos.md#websocket).
+
 ## Informes de tiempo de uso
 
 `00013_usage_reports.sql` crea un registro cifrado por vínculo y fecha

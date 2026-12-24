@@ -42,6 +42,13 @@ func (store *stubIdentityStore) SessionByToken(_ context.Context, token string) 
 	return store.session, nil
 }
 
+func (store *stubIdentityStore) ViewerSession(_ context.Context, id string, digest [32]byte) (identity.Session, error) {
+	if store.revoked || store.session.ID != id || digest != sha256.Sum256([]byte("valid-session")) {
+		return identity.Session{}, identity.ErrNotFound
+	}
+	return store.session, nil
+}
+
 func (store *stubIdentityStore) RevokeSession(context.Context, identity.Session) error {
 	store.revoked = true
 	return nil

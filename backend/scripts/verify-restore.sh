@@ -35,7 +35,7 @@ SELECT (SELECT max(version_id) FROM goose_db_version WHERE is_applied),
 SQL
 }
 before=$(snapshot "$POSTGRES_DB")
-pg_dump --format=custom --no-acl "$POSTGRES_DB" |
+pg_dump --format=custom --no-acl --exclude-table-data=public.websocket_slots "$POSTGRES_DB" |
     pg_restore --no-owner --no-acl --single-transaction --exit-on-error -d "$target"
 [ "$before" = "$(snapshot "$target")" ] || { echo "Restored counts differ" >&2; exit 1; }
 
@@ -51,6 +51,9 @@ BEGIN
     END IF;
     IF NOT EXISTS (SELECT 1 FROM attempt_windows WHERE attempts > 0 AND octet_length(bucket) = 32) THEN
         RAISE EXCEPTION 'Missing shared attempt counters after restore';
+    END IF;
+    IF EXISTS (SELECT 1 FROM websocket_slots) THEN
+        RAISE EXCEPTION 'WebSocket leases outlived the originating deployment';
     END IF;
     IF NOT EXISTS (
         SELECT 1 FROM subscriptions s

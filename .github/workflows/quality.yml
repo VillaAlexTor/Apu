@@ -33,11 +33,12 @@ jobs:
       - name: Compilar debug y release, ejecutar pruebas unitarias y Lint
         run: bash scripts/ci-gradle.sh :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest :app:lintDebug :app:assembleRelease :app:lintRelease
       - name: Compilar el laboratorio administrado y Lectura de prueba
-        run: bash scripts/ci-gradle.sh -PapuManagedTests=true :app:assembleManaged :app:assembleManagedAndroidTest :app:lintManaged :fixture:assembleDebug
+        run: bash scripts/ci-gradle.sh -PapuManagedTests=true :app:assembleManaged :app:assembleManagedAndroidTest :app:lintManaged :fixture:assembleDebug :fixture:lintDebug
       - name: Compilar APU Personal y su instrumentación
         run: bash scripts/ci-gradle.sh -PapuPersonalTests=true :app:assemblePersonal :app:assemblePersonalAndroidTest :app:lintPersonal
       - name: Verificar guiones, firmas, permisos y separación de variantes
         run: |
+          java scripts/NavigationContrast.java --self-test
           bash -n scripts/verify-personal.sh
           bash -n scripts/verify-emulator.sh
           bash -n scripts/verify-managed.sh

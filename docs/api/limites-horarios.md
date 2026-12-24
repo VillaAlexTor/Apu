@@ -2,7 +2,7 @@
 
 ## Qué puede decidir cada persona
 
-En APU Familia 0.6.0 de depuración (Android 9 o posterior), abre **Tiempo de
+En APU Familia 0.6.1 de depuración (Android 9 o posterior), abre **Tiempo de
 uso → Límites y horarios**. Elige una aplicación del perfil actual o **Añadir
 descanso general**. Se pueden guardar hasta 32 reglas entre todas las
 aplicaciones y los descansos generales. Se pueden editar, pausar,

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reading_name">Lectura de prueba</string>
+    <!-- The reading activity retains focus while the personal pause is visible. -->
+    <style name="Theme.Reading" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#FAF5E9</item>
+        <item name="android:statusBarColor">#FAF5E9</item>
+        <item name="android:navigationBarColor">#FAF5E9</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:textColorPrimary">#142A26</item>
+    </style>
+</resources>

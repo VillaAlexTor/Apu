@@ -57,7 +57,7 @@ try {
         if (Compare-Object $names $zip.Entries.FullName -CaseSensitive) { throw 'Unexpected personal kit contents' }
         $reader = [IO.StreamReader]::new($zip.GetEntry('registro.csv').Open())
         try { $rows = @($reader.ReadToEnd() | ConvertFrom-Csv) } finally { $reader.Dispose() }
-        if ($rows.Count -ne 21 -or ($rows.Caso | Sort-Object -Unique).Count -ne 21) { throw 'Missing personal records' }
+        if ($rows.Count -ne 25 -or ($rows.Caso | Sort-Object -Unique).Count -ne 25) { throw 'Missing personal records' }
         foreach ($row in $rows) {
             if ($row.Resultado -ne 'Pendiente' -or !$row.Caso) { throw 'Invalid personal test case' }
             foreach ($field in $row.PSObject.Properties) {
@@ -65,7 +65,7 @@ try {
             }
         }
     } finally { $zip.Dispose() }
-    'Verified the Personal APK, reading fixture, kit contents and 21 pending records.'
+    'Verified the Personal APK, reading fixture, kit contents and 25 pending records.'
 } finally {
     if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Force }
 }

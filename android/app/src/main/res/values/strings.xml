@@ -4,6 +4,8 @@
     <color name="icon_background">#203B35</color>
     <style name="Theme.Apu" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowNoTitle">true</item>
-        <item name="android:windowBackground">#F8F4E9</item>
+        <item name="android:windowBackground">#FAF5E9</item>
+        <item name="android:statusBarColor">#FAF5E9</item>
+        <item name="android:windowLightStatusBar">true</item>
     </style>
 </resources>

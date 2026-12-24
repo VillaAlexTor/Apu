@@ -25,6 +25,27 @@ if (-not $command.StartsWith('-t 1 shell ')) { throw 'Transport not pinned' }
 $command = $command.Substring(11)
 if ($state.StartsWith('personal-')) {
     if ($command -match 'app\.apu\.familia\.debug') { throw 'Wrong test package' }
+    if ($state.StartsWith('personal-display-')) {
+        $values = switch ($state) {
+            'personal-display-dark' { '0', '2', '1.30' }
+            'personal-display-light' { '2', '1', '1' }
+            'personal-display-auto' { '1', '0', '0.85' }
+            'personal-display-custom' { '2', '3', '2.0' }
+            'personal-display-changed' { '0', '2', '1.30' }
+            'personal-display-unavailable' { 'null', '5', '9.0' }
+            default { '0 private-id', '2 private-id', '1.30 private-id' }
+        }
+        switch ($command) {
+            'settings --user 10 get secure navigation_mode' { $values[0]; exit 0 }
+            'settings --user 10 get secure ui_night_mode' { $values[1]; exit 0 }
+            'settings --user 10 get system font_scale' {
+                if ($state -eq 'personal-display-changed') { $env:APU_MOCK_CONNECTION = 'personal-after-change' }
+                $values[2]
+                exit 0
+            }
+        }
+    }
+    if ($state -eq 'personal-after-change' -and $command -eq 'am get-current-user') { '0'; exit 0 }
     if ($command -eq 'pm path --user 10 app.apu.lab.reading' -and $state.StartsWith('personal-kit-')) {
         if ($state -eq 'personal-kit-missing') { exit 1 }
         if ($state -eq 'personal-kit-wrong') { 'package:/data/app/other-app-1/base.apk' }

@@ -5,6 +5,7 @@
 .DESCRIPTION
   Sin -Inspect solo comprueba la conexión. Con -Inspect consulta versión, permisos
   de APU Familia debug o Personal y opcionalmente las sumas de APU y Lectura de prueba.
+  Con -CheckDisplay resume las preferencias de pantalla del perfil de laboratorio.
   No imprime la serie, instala software, cambia permisos ni consulta eventos de uso.
 #>
 [CmdletBinding()]
@@ -12,6 +13,7 @@ param(
     [string] $AdbPath = 'adb',
     [ValidateRange(1,65535)] [int] $Port = 5037,
     [switch] $Inspect,
+    [switch] $CheckDisplay,
     [ValidateSet('debug', 'personal')] [string] $Variant = 'debug',
     [string] $ApkPath,
     [string] $ReadingApk
@@ -33,6 +35,12 @@ $summary = [ordered]@{
     Notifications = 'Unknown'
     UsageAccess = 'Unknown'
     OverlayAccess = 'NotRequested'
+}
+if ($CheckDisplay) {
+    if ($Variant -ne 'personal' -or !$Inspect) { throw 'La pantalla requiere -Variant personal -Inspect.' }
+    $summary.NavigationMode = 'Unknown'
+    $summary.ThemePreference = 'Unknown'
+    $summary.FontPercent = $null
 }
 if ($ApkPath) {
     $summary.LocalSha256 = (Get-FileHash -LiteralPath $ApkPath -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -164,11 +172,37 @@ if ($summary.AndroidApi -lt 28) {
 if ($ReadingApk) {
     $summary.ReadingApk = Get-ApuInstalledApkStatus 'app.apu.lab.reading' $readingDigest
 }
+if ($CheckDisplay) {
+    # These are preferences. Android can override them per activity or by schedule.
+    $summary.NavigationMode = switch (Read-ApuLabPhone @('settings','--user',$current,'get','secure','navigation_mode')) {
+        '0' { 'ThreeButtons' }
+        '1' { 'TwoButtons' }
+        '2' { 'Gestures' }
+        default { 'Unknown' }
+    }
+    $summary.ThemePreference = switch (Read-ApuLabPhone @('settings','--user',$current,'get','secure','ui_night_mode')) {
+        '0' { 'Auto' }
+        '1' { 'Light' }
+        '2' { 'Dark' }
+        '3' { 'Custom' }
+        default { 'Unknown' }
+    }
+    $scale = Read-ApuLabPhone @('settings','--user',$current,'get','system','font_scale')
+    if ($scale -match '^[0-9](?:\.[0-9]{1,8})?$') {
+        $factor = [decimal]::Parse($scale, [cultureinfo]::InvariantCulture)
+        if ($factor -ge 0.5 -and $factor -le 3) { $summary.FontPercent = [int][math]::Round(100 * $factor) }
+    }
+}
 if ((Read-ApuLabPhone @('am','get-current-user')) -ne $current) {
     $summary.Package = 'ProfileChanged'
     $summary.InstalledApk = 'NotChecked'
     $summary.ReadingApk = 'NotChecked'
     $summary.DebugVersion = $null
+    if ($CheckDisplay) {
+        $summary.NavigationMode = 'Unknown'
+        $summary.ThemePreference = 'Unknown'
+        $summary.FontPercent = $null
+    }
     foreach ($field in 'Approximate','Precise','Notifications','UsageAccess','OverlayAccess') {
         $summary[$field] = 'Unknown'
     }

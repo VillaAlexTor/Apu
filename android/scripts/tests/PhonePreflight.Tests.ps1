@@ -46,6 +46,7 @@ try {
     foreach ($entry in $personal.GetEnumerator()) {
         $env:APU_MOCK_CONNECTION = $entry.Key
         $result = & $probe -AdbPath $fake -Port 15062 -Variant personal -Inspect -ApkPath $fake
+        if ($result.PSObject.Properties['NavigationMode']) { throw 'Display inspection must be opt-in' }
         if ($result.Connection -ne 'UsbConnected' -or $result.OverlayAccess -ne $entry.Value) { throw "Unexpected status for $($entry.Key)" }
         if ($entry.Key -eq 'personal-wrong') {
             if ($result.Package -ne 'MissingOrUnsupported') { throw 'Accepted ordinary APK as personal' }
@@ -59,7 +60,27 @@ try {
         if ($result.InstalledApk -ne 'Match' -or $result.ReadingApk -ne $entry.Value) { throw "Unexpected fixture result for $($entry.Key)" }
         if (($result | ConvertTo-Json) -match 'private-id|transport_id|data/app|product:') { throw 'Private information leaked' }
     }
-    "Verified $($cases.Count + $personal.Count + $kit.Count) isolated ADB scenarios."
+    $display = @{
+        dark=@('ThreeButtons','Dark',130); light=@('Gestures','Light',100)
+        auto=@('TwoButtons','Auto',85); custom=@('Gestures','Custom',200)
+        unavailable=@('Unknown','Unknown',$null); malformed=@('Unknown','Unknown',$null)
+        changed=@('Unknown','Unknown',$null)
+    }
+    foreach ($entry in $display.GetEnumerator()) {
+        $env:APU_MOCK_CONNECTION = "personal-display-$($entry.Key)"
+        $result = & $probe -AdbPath $fake -Port 15062 -Variant personal -Inspect -CheckDisplay
+        if ($result.NavigationMode -ne $entry.Value[0] -or $result.ThemePreference -ne $entry.Value[1] -or
+            $result.FontPercent -ne $entry.Value[2]) { throw "Unexpected display result for $($entry.Key)" }
+        if ($entry.Key -eq 'changed' -and $result.Package -ne 'ProfileChanged') { throw 'Profile change ignored' }
+        if (($result | ConvertTo-Json) -match 'private-id|transport_id|data/app|product:') { throw 'Private information leaked' }
+    }
+    foreach ($variant in 'personal','debug') {
+        $rejected = $false
+        try { & $probe -AdbPath $fake -Port 15062 -Variant $variant -Inspect:($variant -eq 'debug') -CheckDisplay }
+        catch { $rejected = $_.Exception.Message -like '*-Variant personal -Inspect*' }
+        if (!$rejected) { throw 'Missing inspection consent or incorrect variant accepted' }
+    }
+    "Verified $($cases.Count + $personal.Count + $kit.Count + $display.Count) isolated ADB scenarios and display opt-in."
 } finally {
     $env:APU_MOCK_CONNECTION = $before
 }

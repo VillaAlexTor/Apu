@@ -247,6 +247,12 @@ class PersonalPauseTest {
         openReading()
         await { visible() }
         displayed("Lectura de prueba")
+        val screen = app.resources.configuration
+        if (screen.screenWidthDp >= 600 && screen.screenHeightDp in 320..479 && screen.fontScale <= 1.3f) {
+            // Check the initial viewport before tapPause scrolls to either action.
+            compose.onNodeWithText("Volver al inicio").assertIsDisplayed()
+            compose.onNodeWithText("Detener y liberar").assertIsDisplayed()
+        }
         capture("rest")
         tapPause("Volver al inicio")
         await { !visible() }

@@ -5,6 +5,48 @@ familias sintéticas, Edge y emuladores de Android 8, 9, 11 y 15. Esta matriz
 distingue las comprobaciones locales de la aceptación en staging exigida
 por los [criterios del MVP](criterios-aceptacion.md).
 
+## Contraste en APU Personal 0.6.1
+
+El 24 de diciembre de 2026 se repitió el recorrido de [APU Personal](android-bloqueo-personal.md)
+con Lectura de prueba en Android 15. La actividad de Lectura mantiene el
+foco durante la pausa. Ahora adapta el fondo y los iconos de sus barras al
+tema del sistema. La pausa refuerza el contorno de **Detener y liberar**.
+En horizontal muestra las dos salidas junto al motivo.
+
+| Prueba en el emulador de Android 15 | Resultado |
+|---|---|
+| Pausa oscura con letra al 130 %, 480 × 800 | En la imagen de 0.6.0, cada botón de navegación daba 1,50 a 1. En 0.6.1 los tres dieron 9,34 a 1 tanto por descanso como por minutos agotados. |
+| Pausa oscura con letra al 130 %, 800 × 480 | Las tres teclas laterales dieron 9,34 a 1. Se verificó la visibilidad de las dos salidas antes de desplazar el contenido y se pulsaron ambas. |
+| Pausa clara con letra al 100 %, 480 × 800 | Cada botón de navegación dio 8,61 a 1. |
+| Navegación por gestos | Indicador visible en tema oscuro. Se probó el recorrido de selección y las dos salidas de APU con gestos activados. El medidor de tres teclas no se aplica a este modo. |
+| Regresión | Pasaron los diez escenarios de la variante personal con tema oscuro y letra al 130 %, incluida la prueba de un minuto real. Se verificó el restablecimiento de los dos accesos especiales. |
+
+El [procedimiento](android-bloqueo-personal.md#contraste-de-la-pausa)
+empleó los PNG originales y una barra de 60 píxeles. Hubo demoras en el
+primer arranque del emulador. Se repitieron las ejecuciones interrumpidas
+y se descartaron las imágenes en las que un aviso del lanzador oscurecía
+la aplicación. Estos resultados corresponden a Lectura de prueba. Otras
+aplicaciones pueden configurar la barra de forma distinta.
+
+En Android 9 pasaron los nueve escenarios aplicables en modo oscuro con
+letra al 130 %. Tras un tiempo de espera agotado al cambiar de actividad,
+el guion espera al inicio de Android entre pruebas en esa versión. Se
+repitió la selección con letra al 200 % en un ancho de 349 dp y con la
+pantalla girada. En vertical hay que desplazar el contenido para llegar a
+**Detener y liberar**. En horizontal se ven los dos botones y se puede
+desplazar por separado el motivo. La imagen del emulador no dibujaba
+teclas de navegación en pantalla, así que se excluyó de la medición.
+
+Se aprobaron 62 pruebas JVM, entre ellas las cuatro de
+[contraste de la paleta y recursos de Lectura](../android/app/src/test/java/app/apu/familia/ui/ThemeContrastTest.kt).
+Las cuatro variantes y Lectura de prueba compilaron y pasaron Lint sin
+errores, con advertencias. Las huellas de los APK de APU Personal y Lectura
+del kit coincidieron con las instaladas en ambos emuladores.
+El diagnóstico USB pasó 35 casos con ADB simulado y las comprobaciones
+de activación explícita del diagnóstico de pantalla. El equipo de
+desarrollo devolvió `NoDevice`. Quedan pendientes las
+[25 pruebas físicas](../android/lab/personal/registro.csv).
+
 ## Pausas en APU Personal 0.6.0
 
 Las [pruebas de la variante personal](android-bloqueo-personal.md) se
@@ -23,9 +65,9 @@ eventos de uso de Android.
 | APK | Las cuatro variantes compilaron y pasaron Android Lint sin errores. Solo `personal` solicita `SYSTEM_ALERT_WINDOW`. Solo `managed` declara el receptor de administración. La aplicación de lectura carece de permisos. |
 | Protección del laboratorio | 27 escenarios de los guiones de emulador y 28 comprobaciones con ADB simulado. El diagnóstico USB reconoce los dos APK y los permisos de la variante personal. |
 
-El diagnóstico del equipo de desarrollo devolvió `NoDevice`. Siguen
-pendientes las [21 comprobaciones físicas](../android/lab/personal/registro.csv),
-incluidas las restricciones del fabricante, la latencia y el consumo de batería.
+El diagnóstico del equipo de desarrollo devolvió `NoDevice`. Quedaron
+pendientes las 21 comprobaciones físicas de esa versión, incluidas las
+restricciones del fabricante, la latencia y el consumo de batería.
 
 ## Bloqueo local de aplicaciones administradas
 

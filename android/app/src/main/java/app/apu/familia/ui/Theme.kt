@@ -25,7 +25,7 @@ private val paper = lightColorScheme(
     surface = Color(0xFFFAF5E9), onSurface = Color(0xFF142A26),
     surfaceContainer = Color(0xFFF3EBD8), surfaceContainerHigh = Color(0xFFF3EBD8),
     onSurfaceVariant = Color(0xFF465D55), outline = Color(0xFF62766E),
-    outlineVariant = Color(0xFFB1B8A7), error = Color(0xFF9F382B),
+    outlineVariant = Color(0xFF78867C), error = Color(0xFF9F382B),
 )
 
 private val night = darkColorScheme(
@@ -37,7 +37,7 @@ private val night = darkColorScheme(
     surface = Color(0xFF112621), onSurface = Color(0xFFF8F0DD),
     surfaceContainer = Color(0xFF1C332C), surfaceContainerHigh = Color(0xFF253E36),
     onSurfaceVariant = Color(0xFFC1CFC4), outline = Color(0xFF92A89D),
-    outlineVariant = Color(0xFF476055), error = Color(0xFFFFB4A8),
+    outlineVariant = Color(0xFF79988A), error = Color(0xFFFFB4A8),
 )
 
 private val archivo = FontFamily(Font(R.font.archivo))
@@ -54,10 +54,12 @@ private val fonts = Typography().run {
     )
 }
 
+internal fun apuColors(dark: Boolean) = if (dark) night else paper
+
 @Composable
 fun ApuTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = if (isSystemInDarkTheme()) night else paper,
+        colorScheme = apuColors(isSystemInDarkTheme()),
         shapes = Shapes(small = RoundedCornerShape(6.dp), medium = RoundedCornerShape(10.dp)),
         typography = fonts,
         content = content,

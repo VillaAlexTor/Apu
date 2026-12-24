@@ -3,7 +3,7 @@
 La app vincula una instalación de prueba a una familia por código. La persona
 que usa el teléfono comprueba los destinatarios, elige un alias y decide si
 acepta. Puede comprobar el estado o terminar el vínculo desde la misma app.
-La versión 0.6.0 conserva la ubicación opcional y los avisos de zona. En
+La versión 0.6.1 conserva la ubicación opcional y los avisos de zona. En
 depuración permite compartir informes manuales y configurar límites locales.
 La variante `personal` permite [pausar aplicaciones sin administrar el teléfono](../docs/android-bloqueo-personal.md)
 desde Android 9, incluso sin vincularse. La variante `managed` añade
@@ -34,8 +34,9 @@ del SDK, ejecuta desde `android/` lo siguiente.
 
 ```sh
 bash gradlew :app:assembleDebug :app:assembleRelease :app:lintDebug :app:lintRelease
-bash gradlew -PapuManagedTests=true :app:assembleManaged :app:assembleManagedAndroidTest :app:lintManaged :fixture:assembleDebug
+bash gradlew -PapuManagedTests=true :app:assembleManaged :app:assembleManagedAndroidTest :app:lintManaged :fixture:assembleDebug :fixture:lintDebug
 bash gradlew -PapuPersonalTests=true :app:assemblePersonal :app:assemblePersonalAndroidTest :app:lintPersonal
+java scripts/NavigationContrast.java --self-test
 bash scripts/verify-apks.sh
 ```
 
@@ -47,6 +48,11 @@ de laboratorio. `SYSTEM_ALERT_WINDOW` se admite solo en `personal` y el
 receptor de administración solo en `managed`.
 El guion muestra la suma SHA-256 de cada archivo. El APK de distribución
 se genera sin firma y no está preparado para publicación.
+
+Los pasos para [medir el contraste de la pausa](../docs/android-bloqueo-personal.md#contraste-de-la-pausa)
+usan únicamente imágenes de un emulador de prueba. En un teléfono autorizado,
+el [kit de APU Personal](lab/personal/LEEME.md) permite comprobar la pantalla
+y registrar el resultado sin extraer imágenes.
 
 ## Probar con el servidor local
 

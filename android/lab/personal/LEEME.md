@@ -38,6 +38,21 @@ el último estado consultado. Si aparece `Unknown`, verifícalo en Ajustes.
 Desconecta el cable si vas a medir batería. No necesitas reenvío de puertos
 para el modo personal.
 
+### Comprobación de pantalla
+
+Si quieres registrar las preferencias de pantalla, ejecuta este diagnóstico
+opcional mientras esté conectado el mismo teléfono.
+
+```powershell
+./Test-ApuPhone.ps1 -Variant personal -Inspect -CheckDisplay
+```
+
+`NavigationMode` indica tres botones, dos botones o gestos. `ThemePreference`
+indica la preferencia guardada, que puede ser automática o programada.
+`FontPercent` indica la escala de letra. Confirma el aspecto en la pantalla,
+especialmente si el fabricante devuelve `Unknown` o un valor vacío.
+El diagnóstico no toma capturas ni cambia la configuración.
+
 ## Prueba de uso
 
 1. Abre **APU Personal → Usar límites sin vincular**. Elige **Añadir descanso
@@ -64,6 +79,18 @@ para el modo personal.
    La pérdida del permiso de pantalla puede hacer que Android cierre APU.
    El bloqueo no se reactiva al volver a concederlo. Si algo falla,
    abre Ajustes y retira **Mostrar sobre otras aplicaciones** a APU.
+
+## Contraste y salidas
+
+Anota la configuración inicial para poder restaurarla. Repite la pausa de
+Lectura en modo claro y oscuro con tres botones, si el teléfono lo permite.
+Comprueba que se distinguen Atrás, Inicio y Recientes al abrir Lectura,
+durante la pausa y al salir. Cambia el tema con la sesión activa y vuelve
+a Lectura. Prueba también gestos si están disponibles. Con letra al 130 %
+y en horizontal, desliza el contenido si hace falta y verifica que puedes
+pulsar **Volver al inicio** y **Detener y liberar**. Anota en el registro la
+configuración, el resultado y la acción afectada si hubo algún fallo.
+Si una opción no está disponible, registra «No aplica». Restaura los ajustes.
 
 ## Cierre
 

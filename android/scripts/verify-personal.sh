@@ -49,6 +49,11 @@ check_apk "$target" fixture/build/outputs/apk/debug/fixture-debug.apk
 instrument() {
   local result
   echo "APU API $sdk · $1"
+  # On Pie, the previous pause can leave Reading in front of the next test
+  # activity. Wait for Home before starting a fresh Compose hierarchy.
+  if (( sdk == 28 )); then
+    phone shell am start -W -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null
+  fi
   result=$(timeout 360 adb -s "$serial" shell am instrument -w -e apuPersonal yes -e apuCapture "${APU_LIMIT_CAPTURE:-no}" \
     -e class "app.apu.familia.limits.$1" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tr -d '\r')
   printf '%s\n' "$result"

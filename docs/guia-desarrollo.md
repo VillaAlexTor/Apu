@@ -60,7 +60,10 @@ y ejecuta las pruebas unitarias.
 El flujo de GitHub Actions en `.github/workflows/quality.yml` ejecuta las pruebas
 con PostgreSQL 18, el análisis estático y de dependencias, la búsqueda de secretos,
 la validación de OpenAPI, la compilación del panel y las pruebas de navegador.
-Otro trabajo compila los APK Android y sus pruebas instrumentadas. Ejecuta
+Otro trabajo prepara Gradle y compila los APK Android y sus pruebas instrumentadas
+en etapas separadas. Ante un error transitorio de red al descargar dependencias
+se permite un segundo intento. Los errores de compilación y las pruebas fallidas
+detienen la etapa. El trabajo ejecuta
 las pruebas unitarias, Android Lint de las cuatro variantes, la comprobación
 de permisos y firma de depuración de los [APK finales](../android/scripts/verify-apks.sh)
 y los ensayos del paquete de laboratorio, el diagnóstico USB y los

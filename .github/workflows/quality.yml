@@ -26,11 +26,18 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - name: Compilar la app y verificar vinculación, permisos, tiempo de uso y horarios
+      - name: Comprobar los reintentos y preparar Gradle
         run: |
-          bash gradlew --no-daemon --console=plain :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest :app:lintDebug :app:assembleRelease :app:lintRelease
-          bash gradlew --no-daemon --console=plain -PapuManagedTests=true :app:assembleManaged :app:assembleManagedAndroidTest :app:lintManaged :fixture:assembleDebug
-          bash gradlew --no-daemon --console=plain -PapuPersonalTests=true :app:assemblePersonal :app:assemblePersonalAndroidTest :app:lintPersonal
+          bash scripts/tests/GradleCi.Tests.sh
+          bash scripts/ci-gradle.sh --version
+      - name: Compilar debug y release, ejecutar pruebas unitarias y Lint
+        run: bash scripts/ci-gradle.sh :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest :app:lintDebug :app:assembleRelease :app:lintRelease
+      - name: Compilar el laboratorio administrado y Lectura de prueba
+        run: bash scripts/ci-gradle.sh -PapuManagedTests=true :app:assembleManaged :app:assembleManagedAndroidTest :app:lintManaged :fixture:assembleDebug
+      - name: Compilar APU Personal y su instrumentación
+        run: bash scripts/ci-gradle.sh -PapuPersonalTests=true :app:assemblePersonal :app:assemblePersonalAndroidTest :app:lintPersonal
+      - name: Verificar guiones, firmas, permisos y separación de variantes
+        run: |
           bash -n scripts/verify-personal.sh
           bash -n scripts/verify-emulator.sh
           bash -n scripts/verify-managed.sh

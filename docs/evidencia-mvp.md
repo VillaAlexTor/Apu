@@ -5,7 +5,29 @@ familias sintéticas, Edge y emuladores de Android 8, 9, 11 y 15. Esta matriz
 distingue las comprobaciones locales de la aceptación en staging exigida
 por los [criterios del MVP](criterios-aceptacion.md).
 
-## Bloqueo local de aplicaciones
+## Pausas en APU Personal 0.6.0
+
+Las [pruebas de la variante personal](android-bloqueo-personal.md) se
+ejecutaron con Lectura de prueba, una aplicación sin permisos, y sin
+administración del dispositivo. Se comprobó la pantalla de pausa sobre
+una aplicación real del emulador. La prueba por minutos usa el reloj y los
+eventos de uso de Android.
+
+| Entorno | Resultado |
+|---|---|
+| Lógica Android | 58 pruebas JVM aprobadas. Las [diez nuevas](../android/app/src/test/java/app/apu/familia/limits/PersonalLimitsTest.kt) cubren la selección, los eventos tardíos, el recuento sin duplicados, los permisos, el reloj y los motivos simultáneos. |
+| Android 15, API 35 | Diez escenarios aprobados. Incluyen denegación de uso, pantalla y notificaciones, selección y cancelación, modo sin vínculo, pausa por minutos, fin del descanso, pantalla apagada y Ajustes, desvinculación y pérdida del acceso de uso. |
+| Android 9, API 28 | Pasaron los nueve escenarios aplicables. Se repitió el recorrido completo con la selección integrada en la actividad y el manejo de eventos tardíos. La solicitud del permiso de notificaciones solo se prueba desde Android 13. |
+| Compatibilidad con `debug`, API 35 | Ocho pruebas aprobadas. Cinco de instalación, vinculación y almacenamiento, dos de reglas y avisos, una del umbral de uso con reloj real. |
+| Control visual | Capturas de teléfono en Android 9 y Android 15, incluidas cuatro en tema oscuro con letra al 130 %. Las dos acciones de salida se mantienen accesibles. Se observó bajo contraste en los botones de navegación de Android durante la pausa oscura sobre Lectura de prueba. |
+| APK | Las cuatro variantes compilaron y pasaron Android Lint sin errores. Solo `personal` solicita `SYSTEM_ALERT_WINDOW`. Solo `managed` declara el receptor de administración. La aplicación de lectura carece de permisos. |
+| Protección del laboratorio | 27 escenarios de los guiones de emulador y 28 comprobaciones con ADB simulado. El diagnóstico USB reconoce los dos APK y los permisos de la variante personal. |
+
+El diagnóstico del equipo de desarrollo devolvió `NoDevice`. Siguen
+pendientes las [21 comprobaciones físicas](../android/lab/personal/registro.csv),
+incluidas las restricciones del fabricante, la latencia y el consumo de batería.
+
+## Bloqueo local de aplicaciones administradas
 
 El 23 de diciembre de 2026, APU Familia 0.5.0 incorporó el
 [bloqueo local administrado](android-bloqueo-administrado.md) en un APK

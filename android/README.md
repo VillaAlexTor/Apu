@@ -3,9 +3,11 @@
 La app vincula una instalación de prueba a una familia por código. La persona
 que usa el teléfono comprueba los destinatarios, elige un alias y decide si
 acepta. Puede comprobar el estado o terminar el vínculo desde la misma app.
-La versión 0.5.0 conserva la ubicación opcional y los avisos de zona. En
+La versión 0.6.0 conserva la ubicación opcional y los avisos de zona. En
 depuración permite compartir informes manuales y configurar límites locales.
-La variante `managed` añade [bloqueo local en un emulador administrado](../docs/android-bloqueo-administrado.md).
+La variante `personal` permite [pausar aplicaciones sin administrar el teléfono](../docs/android-bloqueo-personal.md)
+desde Android 9, incluso sin vincularse. La variante `managed` añade
+[bloqueo local en un emulador administrado](../docs/android-bloqueo-administrado.md).
 La cámara y los mensajes quedan fuera de esta versión.
 
 ## Compilar
@@ -27,20 +29,22 @@ Gradle 8.14.3 y valida la suma de la distribución. La salida normal es
 al entorno de compilación. Una clave de depuración distinta impide actualizar
 en el mismo dispositivo. Desvincula antes de desinstalar una versión anterior.
 
-Para comprobar también los tres APK finales en Linux con las herramientas
+Para comprobar también los cuatro APK finales en Linux con las herramientas
 del SDK, ejecuta desde `android/` lo siguiente.
 
 ```sh
 bash gradlew :app:assembleDebug :app:assembleRelease :app:lintDebug :app:lintRelease
 bash gradlew -PapuManagedTests=true :app:assembleManaged :app:assembleManagedAndroidTest :app:lintManaged :fixture:assembleDebug
+bash gradlew -PapuPersonalTests=true :app:assemblePersonal :app:assemblePersonalAndroidTest :app:lintPersonal
 bash scripts/verify-apks.sh
 ```
 
 El guion verifica la firma de depuración, las identidades de los paquetes,
 las opciones de copia de seguridad y tráfico en claro del manifiesto, las
 vinculaciones a servicios sensibles y la lista de permisos tras la fusión
-de las dependencias. Solo se acepta `PACKAGE_USAGE_STATS` en las dos variantes
-de laboratorio. El receptor de administración solo se admite en `managed`.
+de las dependencias. Solo se acepta `PACKAGE_USAGE_STATS` en las tres variantes
+de laboratorio. `SYSTEM_ALERT_WINDOW` se admite solo en `personal` y el
+receptor de administración solo en `managed`.
 El guion muestra la suma SHA-256 de cada archivo. El APK de distribución
 se genera sin firma y no está preparado para publicación.
 
@@ -146,7 +150,10 @@ y el [diagnóstico para teléfonos físicos](../docs/pruebas-ubicacion-android.m
    de la notificación detiene la sesión. Tras editar debes volver a activarla.
 
 En `debug` los [límites](../docs/api/limites-horarios.md) generan avisos
-y el temporizador del sistema es independiente. En el laboratorio `managed`
+y el temporizador del sistema es independiente. En `personal` también puedes
+elegir qué aplicaciones cubrir con la [pantalla de pausa](../docs/android-bloqueo-personal.md).
+Para probar el modo local usa **Usar límites sin vincular** en la primera
+pantalla. En el laboratorio `managed`
 con APU como administrador del dispositivo o perfil, pulsa **Elegir qué bloquear**,
 marca las aplicaciones y confirma. **Detener y liberar** termina la sesión.
 En un emulador desechable con las dos APK instaladas se pueden comprobar
@@ -163,7 +170,7 @@ el caso durante el cambio de fecha de Bolivia.
 
 ## Configuración y privacidad
 
-- `debug` y `managed` utilizan `http://127.0.0.1:8081/api/v1/`. La excepción HTTP solo
+- `debug`, `personal` y `managed` utilizan `http://127.0.0.1:8081/api/v1/`. La excepción HTTP solo
   cubre esa dirección de bucle local. Para un servidor de prueba HTTPS, define
   `APU_ANDROID_API_BASE_URL` con el formato `https://servidor/api/v1` antes de
   compilar. No se aceptan credenciales, parámetros ni fragmentos en la URL.

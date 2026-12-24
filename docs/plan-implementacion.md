@@ -74,6 +74,10 @@ una propuesta para revisar durante 24 horas. En la variante administrada
 del laboratorio se puede [suspender aplicaciones](android-bloqueo-administrado.md)
 tras elegirlas y confirmar la sesión en el emulador. Esa decisión se conserva
 solo en memoria y se puede revocar en cualquier momento.
+En [APU Personal](android-bloqueo-personal.md) se puede cubrir una aplicación
+elegida al agotar su presupuesto o durante un descanso, incluso sin vínculo.
+Quedan pendientes la [matriz física de pruebas](../android/lab/personal/registro.csv)
+y la medición del consumo con una sesión activa.
 
 ## Fase 5 — Capacidades de alta sensibilidad
 

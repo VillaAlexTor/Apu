@@ -5,6 +5,10 @@ Los casos siguen pendientes hasta que un responsable documente el resultado
 en un teléfono de pruebas. No se han validado el consumo de batería ni
 las restricciones de fabricantes.
 
+Para probar límites y descansos sin servidor usa el [kit de APU Personal](android-bloqueo-personal.md#prueba-en-un-teléfono)
+y su [registro independiente](../android/lab/personal/registro.csv). El kit
+siguiente corresponde a `debug` y a pruebas con el servidor local.
+
 ## Preparar el paquete de laboratorio
 
 Desde `android/`, después de [verificar los APK](../android/README.md#compilar),

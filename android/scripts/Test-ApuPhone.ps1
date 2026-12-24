@@ -4,20 +4,22 @@
   Comprueba la preparación de un teléfono de laboratorio por USB sin modificarlo.
 .DESCRIPTION
   Sin -Inspect solo comprueba la conexión. Con -Inspect consulta versión, permisos
-  de APU Familia debug y opcionalmente la suma del APK. Nunca imprime la serie.
-  No instala software, no cambia permisos ni lee aplicaciones o eventos de uso.
+  de APU Familia debug o Personal y opcionalmente las sumas de APU y Lectura de prueba.
+  No imprime la serie, instala software, cambia permisos ni consulta eventos de uso.
 #>
 [CmdletBinding()]
 param(
     [string] $AdbPath = 'adb',
     [ValidateRange(1,65535)] [int] $Port = 5037,
     [switch] $Inspect,
-    [string] $ApkPath
+    [ValidateSet('debug', 'personal')] [string] $Variant = 'debug',
+    [string] $ApkPath,
+    [string] $ReadingApk
 )
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
-$package = 'app.apu.familia.debug'
+$package = 'app.apu.familia.' + $Variant.ToLowerInvariant()
 $summary = [ordered]@{
     Connection = 'Unknown'
     AndroidApi = $null
@@ -25,13 +27,19 @@ $summary = [ordered]@{
     Package = 'NotChecked'
     LocalSha256 = $null
     InstalledApk = 'NotChecked'
+    ReadingApk = 'NotChecked'
     Approximate = 'Unknown'
     Precise = 'Unknown'
     Notifications = 'Unknown'
     UsageAccess = 'Unknown'
+    OverlayAccess = 'NotRequested'
 }
 if ($ApkPath) {
     $summary.LocalSha256 = (Get-FileHash -LiteralPath $ApkPath -Algorithm SHA256).Hash.ToLowerInvariant()
+}
+if ($ReadingApk) {
+    if ($Variant -ne 'personal' -or !$Inspect) { throw 'Lectura de prueba requiere -Variant personal -Inspect.' }
+    $readingDigest = (Get-FileHash -LiteralPath $ReadingApk -Algorithm SHA256).Hash
 }
 
 # Capture only the requested command, never relay adb diagnostics or the device inventory.
@@ -95,18 +103,24 @@ if ($current -notmatch '^\d+$') {
     $summary.Package = 'ProfileUnknown'
     return [pscustomobject]$summary
 }
-$path = Read-ApuLabPhone @('pm','path','--user',$current,$package)
-if ($path -notmatch '^package:(/data/app/(?:[a-zA-Z0-9_~=+-]+/)*app\.apu\.familia\.debug-[a-zA-Z0-9_~=+-]+/base\.apk)$') {
+function Get-ApuInstalledApkStatus {
+    param([string] $Name, [string] $Expected)
+    $path = Read-ApuLabPhone @('pm','path','--user',$current,$Name)
+    $pattern = '^package:(/data/app/(?:[a-zA-Z0-9_~=+-]+/)*' + [regex]::Escape($Name) + '-[a-zA-Z0-9_~=+-]+/base\.apk)$'
+    if ($path -cnotmatch $pattern) { return 'MissingOrUnsupported' }
+    if (!$Expected) { return 'NotChecked' }
+    $digest = Read-ApuLabPhone @('sha256sum',$Matches[1])
+    if ($digest -notmatch '^([0-9a-f]{64})\s') { return 'Unreadable' }
+    if ($Matches[1] -eq $Expected) { return 'Match' }
+    return 'Different'
+}
+$status = Get-ApuInstalledApkStatus $package $summary.LocalSha256
+if ($status -eq 'MissingOrUnsupported') {
     $summary.Package = 'MissingOrUnsupported'
     return [pscustomobject]$summary
 }
-$baseApk = $Matches[1]
 $summary.Package = 'Present'
-if ($summary.LocalSha256) {
-    $digest = Read-ApuLabPhone @('sha256sum',$baseApk)
-    $summary.InstalledApk = if ($digest -notmatch '^([0-9a-f]{64})\s') { 'Unreadable' }
-        elseif ($Matches[1] -eq $summary.LocalSha256) { 'Match' } else { 'Different' }
-}
+$summary.InstalledApk = $status
 $details = Read-ApuLabPhone @('dumpsys','package',$package)
 if ((Read-ApuLabPhone @('am','get-current-user')) -ne $current -or
     $details -match "(?m)^\s*User ${current}:[^\r\n]*\binstalled=false\b") {
@@ -133,10 +147,30 @@ if ($details -match "(?ms)^\s*User ${current}:[^\r\n]*\binstalled=true\b.*?(?=^\
 if ($summary.AndroidApi -lt 33) { $summary.Notifications = 'CheckChannel' }
 if ($summary.AndroidApi -lt 28) {
     $summary.UsageAccess = 'Unsupported'
+    if ($Variant -eq 'personal') { $summary.OverlayAccess = 'Unsupported' }
 } else {
     $mode = Read-ApuLabPhone @('cmd','appops','get','--user',$current,$package,'GET_USAGE_STATS')
     if ($mode -match '\bGET_USAGE_STATS:\s*(allow|deny|ignore|default)\b') {
         $summary.UsageAccess = if ($Matches[1] -eq 'allow') { 'Allowed' } else { 'NotAllowed' }
+    }
+    if ($Variant -eq 'personal') {
+        $summary.OverlayAccess = 'Unknown'
+        $draw = Read-ApuLabPhone @('cmd','appops','get','--user',$current,$package,'SYSTEM_ALERT_WINDOW')
+        if ($draw -match '\bSYSTEM_ALERT_WINDOW:\s*(allow|deny|ignore|default)\b') {
+            $summary.OverlayAccess = if ($Matches[1] -eq 'allow') { 'Allowed' } else { 'NotAllowed' }
+        }
+    }
+}
+if ($ReadingApk) {
+    $summary.ReadingApk = Get-ApuInstalledApkStatus 'app.apu.lab.reading' $readingDigest
+}
+if ((Read-ApuLabPhone @('am','get-current-user')) -ne $current) {
+    $summary.Package = 'ProfileChanged'
+    $summary.InstalledApk = 'NotChecked'
+    $summary.ReadingApk = 'NotChecked'
+    $summary.DebugVersion = $null
+    foreach ($field in 'Approximate','Precise','Notifications','UsageAccess','OverlayAccess') {
+        $summary[$field] = 'Unknown'
     }
 }
 [pscustomobject]$summary

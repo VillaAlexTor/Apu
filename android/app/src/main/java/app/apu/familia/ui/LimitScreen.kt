@@ -40,6 +40,7 @@ internal fun LimitScreen(id: String, back: () -> Unit) {
     var rules by remember(id) { mutableStateOf<List<AppLimit>?>(null) }
     var apps by remember { mutableStateOf<List<LocalApp>?>(null) }
     var selecting by remember { mutableStateOf(false) }
+    var choosingPause by remember(id) { mutableStateOf(false) }
     var editing by remember { mutableStateOf<EditingLimit?>(null) }
     var deleting by remember { mutableStateOf<AppLimit?>(null) }
     var reading by remember { mutableStateOf(Reading(Instant.now())) }
@@ -61,12 +62,15 @@ internal fun LimitScreen(id: String, back: () -> Unit) {
     }
     fun leave() {
         if (busy) return
-        if (selecting || editing != null) closeStep() else back()
+        if (choosingPause) choosingPause = false
+        else if (selecting || editing != null) closeStep()
+        else back()
     }
 
     BackHandler { leave() }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
         resumed = false
+        choosingPause = false
         reading = Reading(Instant.now())
         apps = null
         deleting = null
@@ -141,9 +145,12 @@ internal fun LimitScreen(id: String, back: () -> Unit) {
         message = ""
         error = ""
         try {
-            if (list.orEmpty().needsUsageAccess() && !context.usageAllowed()) {
+            val personal = approved.isNotEmpty() && blocking.phone != null
+            if ((personal || list.orEmpty().needsUsageAccess()) && !context.usageAllowed()) {
                 allowed = false
                 error = "Se perdió el acceso de uso. Revisa el permiso para iniciar la sesión."
+            } else if (personal && !blocking.available()) {
+                error = "Revisa el permiso para mostrar APU sobre otras aplicaciones."
             } else if (!context.canNotifyLimits()) {
                 error = "Activa las notificaciones de APU y sus canales de avisos."
             } else context.startLimits(id, approved)
@@ -152,6 +159,10 @@ internal fun LimitScreen(id: String, back: () -> Unit) {
     }
     val notificationRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { start() }
 
+    if (choosingPause && list != null && !monitoring && blocking.phone != null) {
+        BlockingPicker(id, list, busy, dismiss = { choosingPause = false }) { start(it) }
+        return
+    }
     Scaffold(contentWindowInsets = WindowInsets.safeDrawing) { padding ->
         Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
             Column(
@@ -160,7 +171,11 @@ internal fun LimitScreen(id: String, back: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 TextButton(onClick = ::leave, enabled = !busy, contentPadding = PaddingValues(0.dp)) {
-                    Text(if (editor == null && !selecting) "Volver a tiempo de uso" else "Volver a límites")
+                    Text(when {
+                        editor != null || selecting -> "Volver a límites"
+                        id == LOCAL_LIMITS -> "Volver al inicio de APU"
+                        else -> "Volver a tiempo de uso"
+                    })
                 }
                 ReleaseControls()
                 if (blockState.running) {
@@ -168,7 +183,7 @@ internal fun LimitScreen(id: String, back: () -> Unit) {
                 }
                 if (error.isNotEmpty()) {
                     Text(error, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
-                    if (!allowed && list.orEmpty().needsUsageAccess()) {
+                    if (!allowed && (blocking.phone != null || list.orEmpty().needsUsageAccess())) {
                         TextButton(onClick = { settings(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }) {
                             Text("Revisar permiso en Ajustes")
                         }
@@ -188,7 +203,8 @@ internal fun LimitScreen(id: String, back: () -> Unit) {
                     }
                     else -> {
                         Text("Límites y horarios", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge)
-                        Text("Elige cuánto tiempo usar cada aplicación y cuándo descansar. Las reglas se quedan en este teléfono.")
+                        Text(if (id == LOCAL_LIMITS) "Modo personal sin vínculo. Tus reglas se guardan en este teléfono y no se comparten con una familia."
+                            else "Elige cuánto tiempo usar cada aplicación y cuándo descansar. Las reglas se quedan en este teléfono.")
                         if (message.isNotEmpty()) Text(message, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                         if (list.size < MAX_RULES) {
                             Button(onClick = { selecting = true; message = ""; error = "" },
@@ -258,11 +274,11 @@ internal fun LimitScreen(id: String, back: () -> Unit) {
                                 }
                                 if (blocking.installed) {
                                     HorizontalDivider()
-                                    ManagedLimits(id, list, allowed, busy) { start(it) }
+                                    ManagedLimits(id, list, allowed, busy, choosePause = { choosingPause = true }) { start(it) }
                                 }
                             }
                         }
-                        if (!blocking.installed || !blocking.available()) {
+                        if (blocking.phone == null && (!blocking.installed || !blocking.available())) {
                             HorizontalDivider()
                             Text("Bloqueo del sistema", style = MaterialTheme.typography.titleMedium)
                             Text("Para pausar una aplicación al agotar sus minutos, abre Bienestar digital en Ajustes y configura su temporizador si está disponible. Los ajustes de Android son independientes de APU.")

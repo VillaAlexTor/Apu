@@ -7,10 +7,12 @@ tools="$ANDROID_HOME/build-tools/35.0.0"
 export LC_ALL=C
 debug=app/build/outputs/apk/debug/app-debug.apk
 managed=app/build/outputs/apk/managed/app-managed.apk
+personal=app/build/outputs/apk/personal/app-personal.apk
 release=app/build/outputs/apk/release/app-release-unsigned.apk
 "$tools/apksigner" verify --verbose "$debug"
 "$tools/apksigner" verify --verbose "$managed"
-for apk in "$debug" "$release" "$managed"; do
+"$tools/apksigner" verify --verbose "$personal"
+for apk in "$debug" "$release" "$managed" "$personal"; do
   permissions=$("$tools/aapt" dump permissions "$apk")
   manifest=$("$tools/aapt" dump xmltree "$apk" AndroidManifest.xml)
   # Service bindings are attributes, not uses-permission elements.
@@ -34,6 +36,9 @@ for apk in "$debug" "$release" "$managed"; do
     exit 1
   elif [[ "$apk" == "$debug" ]]; then
     package+=.debug
+  elif [[ "$apk" == "$personal" ]]; then
+    package+=.personal
+    expected+=(SYSTEM_ALERT_WINDOW)
   fi
   if [[ "$apk" != "$release" ]]; then
     expected+=(PACKAGE_USAGE_STATS FOREGROUND_SERVICE_SPECIAL_USE)

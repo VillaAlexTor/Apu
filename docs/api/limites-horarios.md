@@ -2,7 +2,7 @@
 
 ## Qué puede decidir cada persona
 
-En APU Familia 0.5.0 de depuración (Android 9 o posterior), abre **Tiempo de
+En APU Familia 0.6.0 de depuración (Android 9 o posterior), abre **Tiempo de
 uso → Límites y horarios**. Elige una aplicación del perfil actual o **Añadir
 descanso general**. Se pueden guardar hasta 32 reglas entre todas las
 aplicaciones y los descansos generales. Se pueden editar, pausar,
@@ -36,9 +36,12 @@ todos los días aún disponibles en el editor. Comprueba la selección.
   al arrancar el equipo. Cerrar la tarea o perder un permiso necesario puede
   terminar la sesión.
 
-Los avisos son voluntarios. En un teléfono personal, para suspender una aplicación al agotar el tiempo,
-configura por separado el temporizador de [Bienestar digital](https://support.google.com/android/answer/9346420?hl=es)
-si el equipo lo ofrece. Las variantes ordinarias carecen de administrador.
+En [APU Personal](../android-bloqueo-personal.md) también puedes entrar por
+**Usar límites sin vincular**. Para mostrar una pausa sobre las aplicaciones
+elegidas, revisa los permisos de uso y pantalla, pulsa **Elegir qué bloquear**
+y confirma la sesión. La aplicación puede seguir reproduciendo audio y
+enviando notificaciones. El temporizador de [Bienestar digital](https://support.google.com/android/answer/9346420?hl=es)
+se configura por separado si el teléfono lo ofrece.
 
 En el [laboratorio administrado](../android-bloqueo-administrado.md), pulsa
 **Elegir qué bloquear** y confirma la selección local. Android suspende

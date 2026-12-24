@@ -60,8 +60,12 @@ class PairingScreenTest {
         review.assertIsNotEnabled()
         field.performTextInput("abcd-efgh-jklm-npqr")
         review.assertIsEnabled().performScrollTo().performClick()
-        compose.onNodeWithText("Familia de prueba").assertIsDisplayed()
-        compose.onNodeWithText("Organización local").assertIsDisplayed()
+        // The IME can still cover the review while the new step is laid out.
+        val family = compose.onNodeWithText("Familia de prueba")
+        val organization = compose.onNodeWithText("Organización local")
+        compose.waitUntil(20_000) { family.isDisplayed() && organization.isDisplayed() }
+        family.assertIsDisplayed()
+        organization.assertIsDisplayed()
         val connect = compose.onNodeWithText("Vincular teléfono")
         connect.assertIsNotEnabled()
         field.performScrollTo().performTextInput("Prueba")

@@ -81,8 +81,9 @@ internal fun LimitEditor(
         var feedback by remember { mutableStateOf("") }
         val proposed = RuleCode.read(code)
         val incompatible = global && proposed?.minutes != null
-        Text("Escribe el código del panel o consulta el último que enviaron a este teléfono. La consulta no comparte la aplicación elegida.")
-        OutlinedButton(onClick = {
+        Text(if (id == LOCAL_LIMITS) "Escribe el código de horario. APU lo comprueba en este teléfono."
+            else "Escribe el código del panel o consulta el último que enviaron a este teléfono. La consulta no comparte la aplicación elegida.")
+        if (id != LOCAL_LIMITS) OutlinedButton(onClick = {
             loading = true
             feedback = ""
             code = ""

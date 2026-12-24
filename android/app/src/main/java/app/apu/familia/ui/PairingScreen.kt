@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalContext
 import app.apu.familia.ApuApplication
 import app.apu.familia.BuildConfig
+import app.apu.familia.limits.LOCAL_LIMITS
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -32,6 +33,12 @@ import app.apu.familia.pairing.*
 @Composable
 fun PairingScreen(state: PairingState, model: PairingViewModel) {
     val link = state.link
+    val personal = BuildConfig.BUILD_TYPE == "personal" && Build.VERSION.SDK_INT >= 28
+    var local by remember(state.stage) { mutableStateOf(false) }
+    if (personal && local && state.stage == Stage.Code && link == null && !state.busy) {
+        LimitScreen(LOCAL_LIMITS) { local = false }
+        return
+    }
     var reviewingUsage by remember(link?.usage?.id) { mutableStateOf(false) }
     if (reviewingUsage && state.stage == Stage.Linked && link?.usage != null) {
         UsageScreen(link, link.usage, state.busy, model::refresh) { reviewingUsage = false }
@@ -63,7 +70,18 @@ fun PairingScreen(state: PairingState, model: PairingViewModel) {
                                 LinearProgressIndicator(Modifier.fillMaxWidth())
                                 Text("Comprobando el vínculo…")
                             }
-                            Stage.Code -> CodeStep(current, model)
+                            Stage.Code -> {
+                                CodeStep(current, model)
+                                if (personal && current.link == null) {
+                                    HorizontalDivider()
+                                    OutlinedButton(
+                                        onClick = { local = true }, enabled = !current.busy,
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                                    ) { Text("Usar límites sin vincular") }
+                                    Text("Las reglas personales se guardan aparte en este teléfono. Vincular una familia detendrá la sesión local.",
+                                        style = MaterialTheme.typography.bodyMedium)
+                                }
+                            }
                             Stage.Review -> ReviewStep(current, model)
                             Stage.Linked -> LinkedStep(current, model) { reviewingUsage = true }
                             Stage.Unverified -> UnverifiedStep(current, model)

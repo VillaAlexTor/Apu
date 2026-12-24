@@ -14,6 +14,17 @@ internal class LimitCounter(val midnight: Long, val targets: Set<String>) {
     var partial = false
         private set
 
+    // The recent part of the reading is provisional. Keep an independent
+    // checkpoint so late Android events can be folded in exactly once.
+    fun snapshot() = LimitCounter(midnight, targets).also { next ->
+        next.cursor = cursor
+        next.screen = screen
+        next.visible.addAll(visible)
+        next.elapsed.putAll(elapsed)
+        next.observed = observed
+        next.partial = partial
+    }
+
     private fun advance(until: Long) {
         val delta = until - maxOf(cursor, midnight)
         if (delta > 0 && screen == true) {

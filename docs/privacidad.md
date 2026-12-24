@@ -33,9 +33,22 @@ informe y un permiso independiente en Android. Una vista previa se calcula
 al solicitarla. Los [límites por aplicación](api/limites-horarios.md) con
 minutos activos también consultan eventos al abrir la lista de reglas o al
 activar los avisos o el bloqueo local. La notificación permite detener la sesión. Los descansos
-sin presupuesto funcionan sin ese permiso. El panel no puede iniciar la
+sin presupuesto permiten avisos sin ese permiso. El panel no puede iniciar la
 lectura ni conocer las aplicaciones elegidas para los límites. Revocar el
 permiso del sistema conserva los informes que ya se compartieron.
+
+En [APU Personal](android-bloqueo-personal.md), mostrar una pausa requiere
+acceso de uso incluso durante un descanso general, permiso para mostrarse
+sobre otras apps y notificaciones. Durante la sesión, APU consulta las
+transiciones de primer plano en el teléfono. Para corregir eventos tardíos
+vuelve a consultar hasta seis segundos de actividad reciente. Al arrancar
+puede comprobar si Android fechó la salida de APU hasta dos segundos antes
+del inicio de la sesión. Mantiene en memoria el paquete elegido que detecta
+en primer plano y los totales necesarios para calcular minutos. La lista de selección y
+su fecha de instalación se descartan al detenerse. No se recoge el contenido
+de las ventanas. Las reglas guardadas sin vínculo se mantienen por separado
+en el teléfono al vincularlo. Pueden borrarse desde el modo sin vínculo o
+al borrar los datos de la app.
 
 En el [emulador administrado](android-bloqueo-administrado.md), la selección
 se confirma para cada sesión y se mantiene en memoria. Para poder deshacer

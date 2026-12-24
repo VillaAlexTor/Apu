@@ -25,8 +25,8 @@ android {
         applicationId = "app.apu.familia"
         minSdk = 26
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.5.0"
+        versionCode = 7
+        versionName = "0.6.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "API_URL", "\"${configuredApi ?: "https://api.example.invalid/api/v1"}/\"")
     }
@@ -42,16 +42,28 @@ android {
             matchingFallbacks += "debug"
             applicationIdSuffix = ".managed"
         }
+        create("personal") {
+            initWith(getByName("debug"))
+            matchingFallbacks += "debug"
+            applicationIdSuffix = ".personal"
+        }
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
-    testBuildType = if (providers.gradleProperty("apuManagedTests").orNull == "true") "managed" else "debug"
+    testBuildType = when {
+        providers.gradleProperty("apuPersonalTests").orNull == "true" -> "personal"
+        providers.gradleProperty("apuManagedTests").orNull == "true" -> "managed"
+        else -> "debug"
+    }
     sourceSets {
         getByName("debug").java.srcDir("src/ordinary/java")
         getByName("release").java.srcDir("src/ordinary/java")
-        getByName("managed").res.srcDir("src/debug/res")
+        for (variant in listOf("managed", "personal")) {
+            getByName(variant).res.srcDir("src/debug/res")
+            getByName(variant).java.srcDir("src/blocking/java")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -93,4 +105,5 @@ dependencies {
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     add("managedImplementation", "androidx.compose.ui:ui-test-manifest")
+    add("personalImplementation", "androidx.compose.ui:ui-test-manifest")
 }

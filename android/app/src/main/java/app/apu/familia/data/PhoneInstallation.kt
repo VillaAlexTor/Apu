@@ -37,6 +37,7 @@ class PhoneInstallation @Inject constructor(@ApplicationContext context: Context
     }
 
     override fun save(id: String) {
+        if (app?.blocking?.phone != null && app.limits.monitoring.value) app.stopLimits()
         val stream = file.startWrite()
         try {
             stream.write(id.encodeToByteArray())

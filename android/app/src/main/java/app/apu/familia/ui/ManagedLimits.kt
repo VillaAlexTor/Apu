@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import app.apu.familia.ApuApplication
@@ -53,13 +54,15 @@ internal fun ReleaseControls() {
 @Composable
 internal fun ManagedLimits(
     id: String, rules: List<AppLimit>, allowed: Boolean, busy: Boolean,
+    choosePause: () -> Unit,
     start: (Set<ApprovedApp>) -> Unit,
 ) {
     val context = LocalContext.current
     val controller = (context.applicationContext as ApuApplication).blocking
     val state by controller.status.collectAsState()
     val monitoring by (context.applicationContext as ApuApplication).limits.monitoring.collectAsState()
-    var owner by remember { mutableStateOf(controller.available()) }
+    val personal = controller.phone != null
+    var authorized by remember { mutableStateOf(controller.available()) }
     var notifications by remember { mutableStateOf(context.canNotifyLimits()) }
     var choosing by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
@@ -68,20 +71,40 @@ internal fun ManagedLimits(
         message = if (!notifications) "Habilita las notificaciones y sus canales en Ajustes." else ""
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        owner = controller.available()
+        authorized = controller.available()
         notifications = context.canNotifyLimits()
     }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { choosing = false }
     Text("Bloqueo de aplicaciones", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-    if (!owner) {
+    if (!personal && !authorized) {
         Text("Android requiere que APU administre este dispositivo o perfil de laboratorio. Los avisos siguen disponibles.")
         return
     }
     if (state.running || state.pendingRelease) return
-    Text("Android pausa las aplicaciones que elijas cuando agotan sus minutos o están en descanso. La pausa termina cuando lo permiten todas sus reglas.")
+    if (personal) {
+        Text("Cuando agotas tus minutos o empieza un descanso, APU cubre la aplicación elegida con una pantalla de pausa. Puedes volver al inicio o detener la sesión.")
+        Text("APU consulta qué aplicación está abierta y muestra la pausa encima. Los datos se procesan en este teléfono. La detección puede tardar unos segundos y algunas apps impiden mostrar la pausa.")
+    } else {
+        Text("Android pausa las aplicaciones que elijas cuando agotan sus minutos o están en descanso. La pausa termina cuando lo permiten todas sus reglas.")
+    }
     when {
         monitoring -> Text("Detén los avisos para cambiar al bloqueo con avisos.")
         rules.none { it.enabled } -> Text("Activa al menos una regla antes de elegir aplicaciones.")
+        personal && !allowed -> {
+            Text("El acceso de uso permite detectar la aplicación incluso en descansos sin minutos.")
+            OutlinedButton(onClick = {
+                runCatching { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+                    .onFailure { message = "Busca Acceso de uso en los ajustes de Android." }
+            }, modifier = Modifier.fillMaxWidth()) { Text("Permitir acceso de uso") }
+        }
+        personal && !authorized -> {
+            Text("Para cubrir la app elegida, permite que APU Personal se muestre sobre otras aplicaciones. El permiso por sí solo no activa el bloqueo.")
+            OutlinedButton(onClick = {
+                val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, "package:${context.packageName}".toUri())
+                runCatching { context.startActivity(intent) }
+                    .onFailure { message = "Busca Mostrar sobre otras aplicaciones en Ajustes y elige APU Personal." }
+            }, modifier = Modifier.fillMaxWidth()) { Text("Revisar permiso de pantalla") }
+        }
         !allowed && rules.needsUsageAccess() -> Text("Se necesita acceso de uso para los límites de minutos.")
         !notifications -> {
             OutlinedButton(onClick = {
@@ -94,12 +117,25 @@ internal fun ManagedLimits(
                 }
             }, modifier = Modifier.fillMaxWidth()) { Text("Permitir notificaciones") }
         }
-        else -> Button(onClick = { choosing = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+        else -> Button(onClick = { if (personal) choosePause() else choosing = true },
+            enabled = !busy, modifier = Modifier.fillMaxWidth()) {
             Text("Elegir qué bloquear")
         }
     }
-    if (message.isNotEmpty() && !notifications) Text(message)
-    if (!choosing) return
+    if (message.isNotEmpty() && (!notifications || !authorized)) Text(message)
+    if (choosing) BlockingPicker(id, rules, busy, dismiss = { choosing = false }, start = start)
+}
+
+@Composable
+internal fun BlockingPicker(
+    id: String, rules: List<AppLimit>, busy: Boolean, dismiss: () -> Unit,
+    start: (Set<ApprovedApp>) -> Unit,
+) {
+    val context = LocalContext.current
+    val application = context.applicationContext as ApuApplication
+    val controller = application.blocking
+    val personal = controller.phone != null
+    val monitoring by application.limits.monitoring.collectAsState()
     var options by remember { mutableStateOf<Map<ApprovedApp, String>?>(null) }
     var selected by remember { mutableStateOf(emptySet<ApprovedApp>()) }
     var failed by remember { mutableStateOf(false) }
@@ -108,43 +144,74 @@ internal fun ManagedLimits(
         catch (cancel: CancellationException) { throw cancel }
         catch (_: Exception) { failed = true }
     }
-    AlertDialog(
-        onDismissRequest = { choosing = false },
-        title = { Text("Aplicaciones de esta sesión") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Android impedirá abrirlas y ocultará sus notificaciones. Elige solo aplicaciones que puedas dejar de usar.")
-                if (rules.any { it.enabled && it.target.isEmpty() }) {
-                    Text("El descanso general se aplicará a todas las que marques.")
-                }
-                Text("Puedes detener el bloqueo desde APU o su notificación. Si Android interrumpe la sesión, vuelve a abrir APU para liberarlas.")
-                when {
-                    failed -> Text("No se pudieron comprobar las aplicaciones.", color = MaterialTheme.colorScheme.error)
-                    options == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                    options.isNullOrEmpty() -> Text("No hay aplicaciones compatibles con las reglas activas. Se excluyen el sistema y los servicios esenciales.")
-                    else -> options.orEmpty().forEach { (app, label) ->
-                        val checked = app in selected
-                        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(
-                            value = checked, enabled = checked || selected.size < MAX_RULES, role = Role.Checkbox,
-                            onValueChange = { selected = if (it) selected + app else selected - app },
-                        ), verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(checked = checked, onCheckedChange = null)
-                            Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                                Text(label, style = MaterialTheme.typography.titleSmall)
-                                Text(app.target, style = MaterialTheme.typography.bodySmall)
-                            }
+    val title = "Aplicaciones de esta sesión"
+    val content: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(if (personal) "APU mostrará la pausa sobre las aplicaciones marcadas. Podrán seguir funcionando y enviarte notificaciones."
+                else "Android impedirá abrirlas y ocultará sus notificaciones. Elige solo aplicaciones que puedas dejar de usar.")
+            if (rules.any { it.enabled && it.target.isEmpty() }) {
+                Text("El descanso general se aplicará a todas las que marques.")
+            }
+            Text(if (personal) "Puedes detener la sesión desde la pausa, APU o su notificación. Al detenerla podrás usar todas las aplicaciones."
+                else "Puedes detener el bloqueo desde APU o su notificación. Si Android interrumpe la sesión, vuelve a abrir APU para liberarlas.")
+            when {
+                failed -> Text("No se pudieron comprobar las aplicaciones.", color = MaterialTheme.colorScheme.error)
+                options == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                options.isNullOrEmpty() -> Text("No hay aplicaciones compatibles con las reglas activas. Se excluyen el sistema y los servicios esenciales.")
+                else -> options.orEmpty().forEach { (app, label) ->
+                    val checked = app in selected
+                    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(
+                        value = checked, enabled = checked || selected.size < MAX_RULES, role = Role.Checkbox,
+                        onValueChange = { selected = if (it) selected + app else selected - app },
+                    ), verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = checked, onCheckedChange = null)
+                        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                            Text(label, style = MaterialTheme.typography.titleSmall)
+                            Text(app.target, style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
-                if (selected.size == MAX_RULES) Text("Máximo de $MAX_RULES aplicaciones.")
             }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                choosing = false
-                start(selected)
-            }, enabled = selected.isNotEmpty() && !busy && !monitoring) { Text("Activar bloqueo") }
-        },
-        dismissButton = { TextButton(onClick = { choosing = false }) { Text("Cancelar") } },
-    )
+            if (selected.size == MAX_RULES) Text("Máximo de $MAX_RULES aplicaciones.")
+        }
+    }
+    val confirm: () -> Unit = { dismiss(); start(selected) }
+    val enabled = selected.isNotEmpty() && !busy && !monitoring
+    if (!personal) {
+        AlertDialog(
+            onDismissRequest = dismiss,
+            title = { Text(title) },
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) { content() } },
+            confirmButton = { TextButton(onClick = confirm, enabled = enabled) { Text("Activar bloqueo") } },
+            dismissButton = { TextButton(onClick = dismiss) { Text("Cancelar") } },
+        )
+        return
+    }
+    // Keep the chooser in the activity window. The actions remain reachable
+    // even when the list grows or Android uses a large font.
+    Surface(Modifier.fillMaxSize()) {
+        Box(Modifier.safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+            Column(Modifier.widthIn(max = 540.dp).fillMaxSize().padding(horizontal = 24.dp)) {
+                Column(
+                    Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+                        .padding(vertical = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge)
+                    content()
+                }
+                HorizontalDivider()
+                FlowRow(
+                    Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    TextButton(onClick = dismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancelar") }
+                    Button(onClick = confirm, enabled = enabled, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text("Activar bloqueo")
+                    }
+                }
+            }
+        }
+    }
 }

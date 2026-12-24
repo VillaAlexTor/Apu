@@ -37,6 +37,8 @@
 | T-10 | Abuse | Uso contra un adulto sin consentimiento | onboarding visible, indicador persistente y prohibición documentada | revisión UX/legal |
 | T-11 | Denial of service | Suspensión de una aplicación esencial o de una instalación nueva | lista local explícita, exclusiones del sistema y del perfil, comprobación de la instalación y botón de salida | pruebas de elegibilidad y sustitución en Android |
 | T-12 | Denial of service | Una suspensión sobrevive al proceso de APU | registro privado previo, alarma de recuperación y liberación al abrir la app | [pruebas del laboratorio administrado](android-bloqueo-administrado.md) |
+| T-13 | Spoofing | Una pausa oculta otra aplicación o se confunde con una pantalla del sistema | marca visible, selección inicial vacía, exclusión de aplicaciones esenciales, salida permanente y navegación de Android | [pruebas de APU Personal](android-bloqueo-personal.md) |
+| T-14 | Information disclosure | Se comparten datos del primer plano o se mezclan reglas al vincular el teléfono | selección en memoria, reglas separadas sin copia de seguridad, fin de la sesión al vincular y sin envío automático | pruebas de cambio de vínculo y de permisos |
 
 ## Requisitos mínimos antes de datos reales
 

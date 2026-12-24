@@ -10,6 +10,7 @@ insuficiente. Reserva la prueba para un emulador desechable sin cuentas.
 | Variante | Identificador | Funciones de límites |
 |---|---|---|
 | `debug` | `app.apu.familia.debug` | Reglas y avisos voluntarios. En equipos personales se pueden configurar los temporizadores de Bienestar digital por separado. |
+| `personal` | `app.apu.familia.personal` | [Pantalla de pausa local](android-bloqueo-personal.md) con permiso de superposición y salida en el propio teléfono. |
 | `managed` | `app.apu.familia.managed` | Reglas y avisos, con suspensión opcional al estar administrado. APK de prueba firmado con la clave de depuración y marcado `testOnly`. |
 | `release` | `app.apu.familia` | Excluye el administrador, el servicio de avisos y el acceso de uso. |
 

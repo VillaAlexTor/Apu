@@ -64,6 +64,9 @@ internal class LimitReader {
         val current = counter?.takeIf {
             it.targets == selected && it.midnight == window.start && it.cursor <= window.until
         } ?: LimitCounter(window.start, selected)
+        counter = null
+        val boundary = maxOf(current.cursor, window.until - USAGE_RECHECK_MS)
+        var checkpoint: LimitCounter? = null
         val events = context.getSystemService(UsageStatsManager::class.java)
             ?.queryEvents(current.cursor, window.until) ?: return@withContext Reading(now)
         val event = Event()
@@ -79,13 +82,18 @@ internal class LimitReader {
                 Event.MOVE_TO_BACKGROUND -> Signal.Pause
                 else -> continue
             }
-            if (event.timeStamp < window.until) current.event(event.timeStamp, type, event.packageName)
+            if (event.timeStamp >= window.until) continue
+            if (checkpoint == null && event.timeStamp >= boundary) {
+                current.through(boundary)
+                checkpoint = current.snapshot()
+            }
+            current.event(event.timeStamp, type, event.packageName)
         }
         if (!context.usageAllowed()) {
             counter = null
             return@withContext Reading(now)
         }
-        counter = current
+        counter = checkpoint ?: current.snapshot().apply { through(boundary) }
         Reading(now, current.through(window.until), current.partial)
     }
 }

@@ -64,15 +64,16 @@ internal fun Context.stopLimits() {
     stopService(Intent(this, LimitService::class.java))
 }
 
-// Only the two lab variants declare this service. No network control,
-// automatic restart or overlay. Only managed has a policy adapter.
+// The user starts each visible session locally. Only the managed variant
+// can suspend packages. A personal pause never changes device policy.
 class LimitService : Service() {
     private val limits get() = (application as ApuApplication).limits
     private val blocking get() = (application as ApuApplication).blocking
     private val manager get() = getSystemService(NotificationManager::class.java)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var session: Job? = null
-    private var managed = false
+    private var enforcing = false
+    private var personal: PersonalSession? = null
 
     override fun onBind(intent: Intent?) = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -89,11 +90,13 @@ class LimitService : Service() {
             ))
             check(canNotifyLimits())
             val apps = intent.getStringArrayExtra(TARGETS).orEmpty()
-            managed = apps.isNotEmpty()
-            val running = if (managed) {
+            enforcing = apps.isNotEmpty()
+            val running = if (enforcing) {
                 val installed = checkNotNull(intent.getLongArrayExtra(INSTALLS))
                 check(apps.size == installed.size && apps.size <= MAX_RULES)
-                blocking.begin(apps.indices.mapTo(mutableSetOf()) { ApprovedApp(apps[it], installed[it]) })
+                val selected = apps.indices.mapTo(mutableSetOf()) { ApprovedApp(apps[it], installed[it]) }
+                blocking.begin(selected)
+                personal = blocking.phone?.session(this, selected)
                 notification(SESSION, "Bloqueo de aplicaciones activo", "Detén la sesión para liberar las aplicaciones.")
             } else notification(SESSION, "Avisos de tiempo activos", "APU comprueba los límites en este teléfono.")
             if (Build.VERSION.SDK_INT >= 34) {
@@ -128,23 +131,25 @@ class LimitService : Service() {
         while (canNotifyLimits()) {
             if (rules.isEmpty() || (rules.needsUsageAccess() && !usageAllowed())) return
             val awake = power.isInteractive
-            if (awake || managed) {
+            if (awake || enforcing) {
                 val reading = if (awake) reader.read(this, rules) else Reading(Instant.now())
                 if (!canNotifyLimits() || (rules.needsUsageAccess() && !usageAllowed()) ||
                     limits.read(id).filter { it.enabled } != rules) return
-                if (managed) {
+                if (enforcing) {
                     withContext(Dispatchers.IO) { blocking.update(rules, reading) }
                     val current = blocking.status.value
                     if (!current.running) return
                     if (current != lastStatus) {
                         val state = if (current.rejected > 0) "Algunas aplicaciones no se pudieron bloquear."
+                            else if (personal != null) "Pausas personales activas · ${current.paused.size} de ${current.selected}"
                             else "Aplicaciones suspendidas · ${current.paused.size}"
                         manager.notify(SESSION_ID, notification(SESSION, "Bloqueo de aplicaciones activo", state))
                         lastStatus = current
                     }
                 }
                 if (!awake) {
-                    delay(30_000)
+                    personal?.refresh(emptySet(), rules, reading.time)
+                    delay(if (personal == null) 30_000 else 3_000)
                     continue
                 }
                 val alerts = rules.mapNotNull { item ->
@@ -160,8 +165,21 @@ class LimitService : Service() {
                     manager.notify(ALERT_ID, notification(ALERTS, "Es hora de una pausa", alerts.joinToString("\n")))
                 }
             }
-            // No wake lock. After sleep the next sample also covers the missed interval.
-            delay(if (awake) 15_000 else 30_000)
+            val pause = personal
+            if (pause == null) {
+                // No wake lock. The next sample covers the missed interval.
+                delay(if (awake) 15_000 else 30_000)
+            } else {
+                // Expensive rule and minute queries run once per cycle. The
+                // foreground probe only reads new transitions during this session.
+                for (tick in 0 until 5) {
+                    val current = blocking.status.value
+                    if (!current.running || !canNotifyLimits() || !blocking.available()) return
+                    pause.refresh(current.paused, rules, Instant.now())
+                    if (!power.isInteractive) break
+                    delay(1_000)
+                }
+            }
         }
     }
 
@@ -184,7 +202,7 @@ class LimitService : Service() {
             .setAutoCancel(channel != SESSION)
             .setOnlyAlertOnce(channel == SESSION)
             .addAction(Notification.Action.Builder(null,
-                if (managed) "Detener y liberar" else "Detener avisos", stop).build())
+                if (enforcing) "Detener y liberar" else "Detener avisos", stop).build())
             .apply {
                 if (Build.VERSION.SDK_INT >= 31) setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
             }
@@ -193,6 +211,8 @@ class LimitService : Service() {
 
     override fun onDestroy() {
         scope.cancel()
+        personal?.close()
+        personal = null
         blocking.release()
         limits.setMonitoring(false)
         manager.cancel(ALERT_ID)

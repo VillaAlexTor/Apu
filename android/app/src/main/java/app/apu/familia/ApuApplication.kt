@@ -24,6 +24,7 @@ import app.apu.familia.usage.DailyGoals
 import app.apu.familia.limits.LimitStore
 import app.apu.familia.limits.BlockingController
 import app.apu.familia.limits.platformPolicy
+import app.apu.familia.limits.platformPhone
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
@@ -34,7 +35,7 @@ class ApuApplication : Application() {
     @Inject lateinit var usage: UsageProtocol
     @Inject lateinit var dailyGoals: DailyGoals
     @Inject lateinit var limits: LimitStore
-    internal val blocking by lazy { BlockingController(platformPolicy(this)) }
+    internal val blocking by lazy { BlockingController(platformPolicy(this), platformPhone(this)) }
 
     override fun onCreate() {
         super.onCreate()

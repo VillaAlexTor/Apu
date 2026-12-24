@@ -75,6 +75,7 @@ o posterior y la versión de depuración.
 - [x] Meta diaria voluntaria guardada solo en el teléfono
 - [x] [Límites por aplicación y descansos por día de la semana](docs/api/limites-horarios.md) con avisos locales
 - [x] [Suspensión local por minutos y descansos](docs/android-bloqueo-administrado.md) en Android administrado de laboratorio, con selección explícita y liberación desde la notificación
+- [x] [Pausas en teléfonos personales](docs/android-bloqueo-personal.md) con selección local, límites diarios y descansos, incluso sin vincular a una familia
 - [x] Propuestas desde `/admin` y `/familia` mediante código o envío temporal para revisión en Android
 - [x] [Diagnóstico USB y paquete de laboratorio](docs/pruebas-ubicacion-android.md)
 - [ ] Verificar consumo y permisos en hardware y revisar la distribución
@@ -454,15 +455,17 @@ No hay distribución pública ni firma de producción configurada.
 El emparejamiento manual solo requiere conectividad. Android solicita los
 permisos de ubicación y notificaciones al aceptar compartir. El servicio
 visible se detiene desde la app o su notificación. El acceso de uso se declara
-en `debug` y `managed` y se activa en Ajustes. VPN, accesibilidad y lectura de
-notificaciones siguen fuera del producto actual. El bloqueo local requiere
-un [emulador administrado de laboratorio](docs/android-bloqueo-administrado.md).
+en `debug`, `personal` y `managed` y se activa en Ajustes. VPN, accesibilidad y lectura de
+notificaciones siguen fuera del producto actual. [APU Personal](docs/android-bloqueo-personal.md)
+muestra una pausa voluntaria. La suspensión por el sistema requiere un
+[emulador administrado de laboratorio](docs/android-bloqueo-administrado.md).
 
 | Permiso / API | Para qué se usa | Módulo |
 |---|---|---|
 | `ACCESS_COARSE_LOCATION` / `ACCESS_FINE_LOCATION` | Ubicación aproximada o precisa | Ubicación |
 | `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_LOCATION` | Servicio visible durante el envío | Ubicación |
 | `PACKAGE_USAGE_STATS` | Tiempo de uso por app | Uso |
+| `SYSTEM_ALERT_WINDOW` | Mostrar la pausa sobre la aplicación elegida solo en `personal` | Límites |
 | `FOREGROUND_SERVICE_SPECIAL_USE` | Sesión visible de avisos o bloqueo en laboratorio | Límites |
 | `BIND_DEVICE_ADMIN` | Protege el receptor de administración exclusivo de `managed` | Límites |
 | `DevicePolicyManager.setPackagesSuspended` | Pausar y liberar las aplicaciones elegidas en el perfil administrado | Límites |

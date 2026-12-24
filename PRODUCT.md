@@ -44,6 +44,7 @@ APU plantea el control parental como acompañamiento transparente: el menor cono
 - El login es compartido por tutores, responsables de tenant y operadores; el backend resuelve el destino autorizado después de autenticar.
 - Internacionalización futura prevista para español, inglés, quechua y aimara.
 - Monitoreo de mensajes, bloqueo de aplicaciones, estadísticas de uso y publicación en Google Play quedan fuera del MVP.
+- Las pruebas de Android incluyen informes voluntarios y límites locales fuera del MVP. En [APU Personal](docs/android-bloqueo-personal.md) la persona elige las aplicaciones y puede detener la pausa desde el teléfono. La suspensión por el sistema queda reservada al [laboratorio administrado](docs/android-bloqueo-administrado.md).
 
 ## Brand Commitments
 

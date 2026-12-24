@@ -23,6 +23,33 @@ if ($command -eq '-d get-serialno') {
 if ($state -eq 'no-inspect') { throw 'Unexpected device read' }
 if (-not $command.StartsWith('-t 1 shell ')) { throw 'Transport not pinned' }
 $command = $command.Substring(11)
+if ($state.StartsWith('personal-')) {
+    if ($command -match 'app\.apu\.familia\.debug') { throw 'Wrong test package' }
+    if ($command -eq 'pm path --user 10 app.apu.lab.reading' -and $state.StartsWith('personal-kit-')) {
+        if ($state -eq 'personal-kit-missing') { exit 1 }
+        if ($state -eq 'personal-kit-wrong') { 'package:/data/app/other-app-1/base.apk' }
+        else { 'package:/data/app/app.apu.lab.reading-1/base.apk' }
+        exit 0
+    }
+    if ($command -eq 'sha256sum /data/app/app.apu.lab.reading-1/base.apk' -and $state.StartsWith('personal-kit-')) {
+        if ($state -eq 'personal-kit-unreadable') { exit 1 }
+        $hash = if ($state -eq 'personal-kit-different') { '0' * 64 } else { (Get-FileHash -LiteralPath $PSCommandPath).Hash }
+        "$hash  /data/app/private-id"
+        exit 0
+    }
+    if ($command -eq 'cmd appops get --user 10 app.apu.familia.personal SYSTEM_ALERT_WINDOW') {
+        if ($state -eq 'personal-denied') { 'SYSTEM_ALERT_WINDOW: ignore' }
+        elseif ($state -eq 'personal-missing') { 'No operations.' }
+        else { 'SYSTEM_ALERT_WINDOW: allow; time=private-id' }
+        exit 0
+    }
+    if ($command -eq 'pm path --user 10 app.apu.familia.personal') {
+        if ($state -eq 'personal-wrong') { 'package:/data/app/~~a-b==/app.apu.familia.debug-0+/base.apk' }
+        else { 'package:/data/app/~~a-b==/app.apu.familia.personal-0+/base.apk' }
+        exit 0
+    }
+    $command = $command.Replace('app.apu.familia.personal','app.apu.familia.debug')
+}
 switch ($command) {
     'getprop ro.kernel.qemu' { if ($state -eq 'qemu') { '1' } }
     'getprop ro.boot.qemu' { '0' }

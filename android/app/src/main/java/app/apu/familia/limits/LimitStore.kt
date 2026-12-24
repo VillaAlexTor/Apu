@@ -2,6 +2,7 @@ package app.apu.familia.limits
 
 import android.content.Context
 import android.util.AtomicFile
+import app.apu.familia.BuildConfig
 import app.apu.familia.pairing.Installation
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.DataInputStream
@@ -15,12 +16,19 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 
+// This key can never be a UUID or an installation accepted by the API.
+internal const val LOCAL_LIMITS = "personal-offline"
+
 @Singleton
 class LimitStore @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val installation: Installation,
 ) {
-    private val file get() = storage(context.noBackupFilesDir)
+    private fun verifyScope(id: String) {
+        if (id == LOCAL_LIMITS) {
+            check(BuildConfig.BUILD_TYPE == "personal" && installation.id() == null)
+        } else check(installation.id() == id)
+    }
     private val active = MutableStateFlow(false)
     internal val monitoring = active.asStateFlow()
     internal fun setMonitoring(value: Boolean) { active.value = value }
@@ -30,8 +38,8 @@ class LimitStore @Inject constructor(
     }
 
     private fun load(id: String): List<AppLimit> {
-        check(installation.id() == id)
-        val input = file
+        verifyScope(id)
+        val input = storage(context.noBackupFilesDir, id == LOCAL_LIMITS)
         if (!input.baseFile.exists()) return emptyList()
         return DataInputStream(input.openRead()).use { stream ->
             val version = stream.readInt()
@@ -59,9 +67,9 @@ class LimitStore @Inject constructor(
     internal suspend fun change(id: String, previous: AppLimit?, value: AppLimit?) = withContext(Dispatchers.IO) {
         synchronized(lock) {
             val items = load(id).updated(previous, value)
-            check(installation.id() == id)
-            if (items.isEmpty()) clear(context.noBackupFilesDir) else {
-                val output = file
+            verifyScope(id)
+            if (items.isEmpty()) clear(context.noBackupFilesDir, id == LOCAL_LIMITS) else {
+                val output = storage(context.noBackupFilesDir, id == LOCAL_LIMITS)
                 val raw = output.startWrite()
                 try {
                     val stream = DataOutputStream(raw)
@@ -90,9 +98,10 @@ class LimitStore @Inject constructor(
 
     companion object {
         private val lock = Any()
-        private fun storage(dir: File) = AtomicFile(File(dir, "app-limits"))
-        internal fun clear(dir: File) = synchronized(lock) {
-            val file = storage(dir)
+        private fun storage(dir: File, local: Boolean) =
+            AtomicFile(File(dir, if (local) "personal-limits" else "app-limits"))
+        internal fun clear(dir: File, local: Boolean = false) = synchronized(lock) {
+            val file = storage(dir, local)
             file.delete()
             if (file.baseFile.exists()) throw IOException("Could not clear limits")
         }

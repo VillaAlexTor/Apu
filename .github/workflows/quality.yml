@@ -30,6 +30,8 @@ jobs:
         run: |
           bash gradlew --no-daemon --console=plain :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest :app:lintDebug :app:assembleRelease :app:lintRelease
           bash gradlew --no-daemon --console=plain -PapuManagedTests=true :app:assembleManaged :app:assembleManagedAndroidTest :app:lintManaged :fixture:assembleDebug
+          bash gradlew --no-daemon --console=plain -PapuPersonalTests=true :app:assemblePersonal :app:assemblePersonalAndroidTest :app:lintPersonal
+          bash -n scripts/verify-personal.sh
           bash -n scripts/verify-emulator.sh
           bash -n scripts/verify-managed.sh
           bash scripts/tests/EmulatorGuard.Tests.sh
@@ -38,7 +40,7 @@ jobs:
         shell: pwsh
         run: |
           ./scripts/tests/PhonePreflight.Tests.ps1
-          ./scripts/tests/PhoneKit.Tests.ps1
+          ./scripts/tests/PhoneKit.Tests.ps1 -PersonalApk ./app/build/outputs/apk/personal/app-personal.apk -ReadingApk ./fixture/build/outputs/apk/debug/fixture-debug.apk
 
   verify:
     runs-on: ubuntu-latest

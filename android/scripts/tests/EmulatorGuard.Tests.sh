@@ -23,7 +23,7 @@ adb() {
       if [[ $scenario == unrelated ]]; then echo Pixel; else echo apu28; fi ;;
     '-s emulator-5554 shell am get-current-user')
       if [[ $scenario == otheruser ]]; then echo 10; else echo 0; fi ;;
-    '-s emulator-5554 shell pm path app.apu.familia.managed'*|'-s emulator-5554 shell pm path app.apu.lab.reading')
+    '-s emulator-5554 shell pm path app.apu.familia.managed'*|'-s emulator-5554 shell pm path app.apu.familia.personal'*|'-s emulator-5554 shell pm path app.apu.lab.reading')
       echo package:/fixture/base.apk ;;
     '-s emulator-5554 shell pm path app.apu.familia.debug'*) echo package:/fixture/base.apk ;;
     '-s emulator-5554 shell am instrument -w '*)
@@ -69,3 +69,17 @@ for scenario in disabled multiple usb hardware native booting unrelated otheruse
   fi
 done
 echo "Verified 9 managed emulator guard scenarios."
+
+for scenario in disabled multiple usb hardware native booting unrelated otheruser ordinary; do
+  export APU_TEST_PERSONAL_EMULATOR=1
+  if [[ $scenario == disabled ]]; then unset APU_TEST_PERSONAL_EMULATOR; fi
+  set +e
+  result=$(source ./verify-personal.sh all 2>&1)
+  status=$?
+  set -e
+  if [[ $status == 0 || "$result" == *FORBIDDEN* ]]; then
+    echo "Personal guard failed for $scenario" >&2
+    exit 1
+  fi
+done
+echo "Verified 9 personal emulator guard scenarios."

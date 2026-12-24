@@ -42,7 +42,24 @@ try {
             'usage-off' { if ($result.UsageAccess -ne 'NotAllowed') { throw 'Ignored usage access' } }
         }
     }
-    "Verified $($cases.Count) isolated ADB scenarios."
+    $personal = @{ 'personal-ok'='Allowed'; 'personal-denied'='NotAllowed'; 'personal-missing'='Unknown'; 'personal-wrong'='NotRequested' }
+    foreach ($entry in $personal.GetEnumerator()) {
+        $env:APU_MOCK_CONNECTION = $entry.Key
+        $result = & $probe -AdbPath $fake -Port 15062 -Variant personal -Inspect -ApkPath $fake
+        if ($result.Connection -ne 'UsbConnected' -or $result.OverlayAccess -ne $entry.Value) { throw "Unexpected status for $($entry.Key)" }
+        if ($entry.Key -eq 'personal-wrong') {
+            if ($result.Package -ne 'MissingOrUnsupported') { throw 'Accepted ordinary APK as personal' }
+        } elseif ($result.InstalledApk -ne 'Match' -or $result.UsageAccess -ne 'Allowed') { throw 'Unexpected installation' }
+        if (($result | ConvertTo-Json) -match 'private-id|transport_id|data/app|product:') { throw 'Private information leaked' }
+    }
+    $kit = @{ ok='Match'; missing='MissingOrUnsupported'; wrong='MissingOrUnsupported'; unreadable='Unreadable'; different='Different' }
+    foreach ($entry in $kit.GetEnumerator()) {
+        $env:APU_MOCK_CONNECTION = "personal-kit-$($entry.Key)"
+        $result = & $probe -AdbPath $fake -Port 15062 -Variant personal -Inspect -ApkPath $fake -ReadingApk $fake
+        if ($result.InstalledApk -ne 'Match' -or $result.ReadingApk -ne $entry.Value) { throw "Unexpected fixture result for $($entry.Key)" }
+        if (($result | ConvertTo-Json) -match 'private-id|transport_id|data/app|product:') { throw 'Private information leaked' }
+    }
+    "Verified $($cases.Count + $personal.Count + $kit.Count) isolated ADB scenarios."
 } finally {
     $env:APU_MOCK_CONNECTION = $before
 }

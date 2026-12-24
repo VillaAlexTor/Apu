@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/VillaAlexTor/Apu/backend/internal/identity"
-	"github.com/VillaAlexTor/Apu/backend/internal/password"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -64,11 +63,11 @@ func (server *Server) activateInvitation(writer http.ResponseWriter, request *ht
 		Token    string `json:"token"`
 		Password string `json:"password"`
 	}
-	if err := decodeJSON(writer, request, &input); err != nil || len(input.Token) < 32 {
+	if err := decodeJSON(writer, request, &input); err != nil || !identity.ValidSecret(input.Token) {
 		writeError(writer, http.StatusBadRequest, "invalid_request", "La invitación o la contraseña no son válidas.")
 		return
 	}
-	passwordHash, err := password.Hash(input.Password)
+	passwordHash, err := server.hashPassword(input.Password)
 	if err != nil {
 		server.writePasswordPolicyError(writer, err)
 		return

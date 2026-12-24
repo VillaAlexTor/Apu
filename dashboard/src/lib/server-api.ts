@@ -1,15 +1,18 @@
 import "server-only";
 
 import { cookies } from "next/headers";
+import { sessionHeader } from "@/lib/auth-cookies";
 import type { PlatformSnapshot, SessionResult } from "@/lib/api";
 
 const INTERNAL_API_BASE_URL = process.env.APU_INTERNAL_API_URL ?? process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8081/api/v1";
 
 async function serverRequest<T>(path: string): Promise<{ status: number; data?: T }> {
-  const cookieHeader = (await cookies()).toString();
+  const cookieHeader = sessionHeader(await cookies());
+  if (!cookieHeader) return { status: 401 };
   const response = await fetch(`${INTERNAL_API_BASE_URL}${path}`, {
     cache: "no-store",
-    headers: cookieHeader ? { Cookie: cookieHeader } : undefined,
+    redirect: "error",
+    headers: { Cookie: cookieHeader },
   });
   if (!response.ok) return { status: response.status };
   return { status: response.status, data: (await response.json()) as T };

@@ -27,6 +27,9 @@ func (server *Server) requestLogger(next http.Handler) http.Handler {
 		w.Header().Set(requestIDHeader, id)
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'")
+		w.Header().Set("X-Frame-Options", "DENY")
 		response := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
 		defer func() {
 			if recover() != nil {

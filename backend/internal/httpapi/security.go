@@ -49,7 +49,7 @@ func (server *Server) reauthenticate(r *http.Request, current string) error {
 	if !server.limiter.allow(key) {
 		return errReauthLimited
 	}
-	valid, err := password.Verify(current, user.PasswordHash)
+	valid, err := server.verifyPassword(current, user.PasswordHash)
 	if err != nil {
 		return err
 	}
@@ -67,7 +67,7 @@ func writeReauthError(w http.ResponseWriter, err error) bool {
 	case errors.Is(err, errReauthFailed):
 		writeError(w, 401, "current_password_invalid", "La contraseña actual no es válida.")
 	case errors.Is(err, errReauthLimited):
-		writeError(w, 429, "rate_limited", "Demasiados intentos. Inténtalo más tarde.")
+		writeAttemptLimit(w)
 
 	default:
 		return false
@@ -133,6 +133,7 @@ func (server *Server) createSessionResponse(
 	session.Memberships = memberships
 	session.MFAVerified = mfaVerified
 	server.limiter.reset(remoteIP(request.RemoteAddr))
+	server.limiter.reset(accountKey(user.Email))
 	server.setAuthCookies(writer, sessionToken, csrfToken, expiresAt)
 	body := map[string]any{
 		"user":      session.PublicUser(),
@@ -289,11 +290,12 @@ func (server *Server) requestPasswordReset(writer http.ResponseWriter, request *
 	}
 	response := map[string]any{"status": "accepted"}
 	clientKey := remoteIP(request.RemoteAddr)
-	if !server.resetLimiter.allow(clientKey) || server.security == nil {
+	email := strings.ToLower(strings.TrimSpace(input.Email))
+	if !server.resetLimiter.allow(clientKey) || server.security == nil ||
+		email == "" || len(email) > 320 || !server.resetLimiter.allow(accountKey(email)) {
 		writeJSON(writer, http.StatusAccepted, response)
 		return
 	}
-	email := strings.ToLower(strings.TrimSpace(input.Email))
 	user, err := server.store.FindUserByEmail(request.Context(), email)
 	if err == nil && user.Status == "active" && user.PasswordHash != "" {
 		token, tokenHash, tokenErr := identity.NewSecret()
@@ -336,11 +338,11 @@ func (server *Server) confirmPasswordReset(writer http.ResponseWriter, request *
 		Token       string `json:"token"`
 		NewPassword string `json:"newPassword"`
 	}
-	if err := decodeJSON(writer, request, &input); err != nil || len(input.Token) < 32 {
+	if err := decodeJSON(writer, request, &input); err != nil || !identity.ValidSecret(input.Token) {
 		writeError(writer, http.StatusBadRequest, "reset_invalid", "El enlace no es válido o ya expiró.")
 		return
 	}
-	passwordHash, err := password.Hash(input.NewPassword)
+	passwordHash, err := server.hashPassword(input.NewPassword)
 	if err != nil {
 		server.writePasswordPolicyError(writer, err)
 		return
@@ -413,16 +415,13 @@ func (server *Server) changePassword(writer http.ResponseWriter, request *http.R
 		return
 	}
 	session := sessionFromContext(request.Context())
-	valid, err := password.Verify(input.CurrentPassword, session.User.PasswordHash)
-	if err != nil {
-		server.internalError(writer, request, err)
+	if err := server.reauthenticate(request, input.CurrentPassword); err != nil {
+		if !writeReauthError(writer, err) {
+			server.internalError(writer, request, err)
+		}
 		return
 	}
-	if !valid {
-		writeError(writer, http.StatusUnauthorized, "current_password_invalid", "La contraseña actual no es válida.")
-		return
-	}
-	same, err := password.Verify(input.NewPassword, session.User.PasswordHash)
+	same, err := server.verifyPassword(input.NewPassword, session.User.PasswordHash)
 	if err != nil {
 		server.internalError(writer, request, err)
 		return
@@ -431,7 +430,7 @@ func (server *Server) changePassword(writer http.ResponseWriter, request *http.R
 		writeError(writer, http.StatusBadRequest, "password_reused", "La nueva contraseña debe ser diferente de la actual.")
 		return
 	}
-	passwordHash, err := password.Hash(input.NewPassword)
+	passwordHash, err := server.hashPassword(input.NewPassword)
 	if err != nil {
 		server.writePasswordPolicyError(writer, err)
 		return
@@ -454,6 +453,10 @@ func (server *Server) invalidMFAChallenge(writer http.ResponseWriter) {
 }
 
 func (server *Server) writePasswordPolicyError(writer http.ResponseWriter, err error) {
+	if errors.Is(err, errPasswordBusy) {
+		writePasswordBusy(writer)
+		return
+	}
 	if errors.Is(err, password.ErrCommonPassword) {
 		writeError(writer, http.StatusBadRequest, "password_common", "Elige una contraseña menos común.")
 		return

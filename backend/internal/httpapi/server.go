@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/VillaAlexTor/Apu/backend/internal/device"
 	"github.com/VillaAlexTor/Apu/backend/internal/identity"
@@ -60,6 +61,7 @@ type Server struct {
 	config            Config
 	limiter           *loginLimiter
 	resetLimiter      *loginLimiter
+	passwordSlots     chan struct{}
 	dummyPasswordHash string
 	mfaEncryptor      *mfa.Encryptor
 	now               func() time.Time
@@ -98,6 +100,7 @@ func New(store identityStore, families familyStore, subscriptions subscriptionSt
 		config:            config,
 		limiter:           newLoginLimiter(8, 15*time.Minute),
 		resetLimiter:      newLoginLimiter(5, 15*time.Minute),
+		passwordSlots:     make(chan struct{}, 4),
 		dummyPasswordHash: dummyHash,
 		mfaEncryptor:      encryptor,
 		now:               time.Now,
@@ -125,10 +128,11 @@ func (server *Server) Handler(healthHandler, readinessHandler http.HandlerFunc) 
 		})
 	})
 	router.Route("/api/v1/auth", func(router chi.Router) {
+		router.Use(func(next http.Handler) http.Handler { return http.MaxBytesHandler(next, 32<<10) })
 		router.Post("/login", server.login)
-		router.Post("/activate", server.activateInvitation)
+		router.With(server.limitLinkAttempts("activate")).Post("/activate", server.activateInvitation)
 		router.Post("/password/reset/request", server.requestPasswordReset)
-		router.Post("/password/reset/confirm", server.confirmPasswordReset)
+		router.With(server.limitLinkAttempts("reset-confirm")).Post("/password/reset/confirm", server.confirmPasswordReset)
 		router.Post("/mfa/enroll", server.startMFAEnrollment)
 		router.Post("/mfa/enroll/confirm", server.confirmMFAEnrollment)
 		router.Post("/mfa/verify", server.verifyMFA)
@@ -184,8 +188,7 @@ func (server *Server) Handler(healthHandler, readinessHandler http.HandlerFunc) 
 func (server *Server) login(writer http.ResponseWriter, request *http.Request) {
 	clientKey := remoteIP(request.RemoteAddr)
 	if !server.limiter.allow(clientKey) {
-		writer.Header().Set("Retry-After", "900")
-		writeError(writer, http.StatusTooManyRequests, "rate_limited", "Demasiados intentos. Intenta nuevamente más tarde.")
+		writeAttemptLimit(writer)
 		return
 	}
 
@@ -198,8 +201,12 @@ func (server *Server) login(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 	email := strings.ToLower(strings.TrimSpace(input.Email))
-	if email == "" || len(email) > 320 || len(input.Password) == 0 || len(input.Password) > 1024 {
+	if email == "" || len(email) > 320 || len(input.Password) == 0 || utf8.RuneCountInString(input.Password) > 1024 {
 		server.invalidCredentials(writer)
+		return
+	}
+	if !server.limiter.allow(accountKey(email)) {
+		writeAttemptLimit(writer)
 		return
 	}
 
@@ -213,7 +220,7 @@ func (server *Server) login(writer http.ResponseWriter, request *http.Request) {
 		server.internalError(writer, request, err)
 		return
 	}
-	validPassword, verifyErr := password.Verify(input.Password, passwordHash)
+	validPassword, verifyErr := server.verifyPassword(input.Password, passwordHash)
 	if verifyErr != nil {
 		server.internalError(writer, request, verifyErr)
 		return
@@ -279,12 +286,12 @@ func (server *Server) logout(writer http.ResponseWriter, request *http.Request) 
 
 func (server *Server) authenticate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		cookie, err := request.Cookie(server.sessionCookieName())
-		if err != nil || cookie.Value == "" {
+		cookies := request.CookiesNamed(server.sessionCookieName())
+		if len(cookies) != 1 || cookies[0].Value == "" {
 			writeError(writer, http.StatusUnauthorized, "unauthorized", "La sesión no es válida o ha expirado.")
 			return
 		}
-		session, err := server.store.SessionByToken(request.Context(), cookie.Value)
+		session, err := server.store.SessionByToken(request.Context(), cookies[0].Value)
 		if err != nil {
 			if !errors.Is(err, identity.ErrNotFound) {
 				server.internalError(writer, request, err)
@@ -308,7 +315,7 @@ func (server *Server) authenticate(next http.Handler) http.Handler {
 func (server *Server) requireCSRF(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		session := sessionFromContext(request.Context())
-		provided := request.Header.Get("X-CSRF-Token")
+		provided := singleHeader(request, "X-CSRF-Token")
 		digest := sha256.Sum256([]byte(provided))
 		if provided == "" || subtle.ConstantTimeCompare(digest[:], session.CSRFHash) != 1 {
 			writeError(writer, http.StatusForbidden, "csrf_invalid", "La verificación de seguridad no es válida.")
@@ -320,18 +327,18 @@ func (server *Server) requireCSRF(next http.Handler) http.Handler {
 
 func (server *Server) cors(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		origin := request.Header.Get("Origin")
-		if origin != "" && origin != server.config.AllowedOrigin {
+		writer.Header().Add("Vary", "Origin")
+		origin := singleHeader(request, "Origin")
+		if len(request.Header.Values("Origin")) > 0 && (origin == "" || origin != server.config.AllowedOrigin) {
 			writeError(writer, http.StatusForbidden, "origin_forbidden", "El origen de la solicitud no está permitido.")
 			return
 		}
-		if origin == server.config.AllowedOrigin {
+		if origin != "" {
 			writer.Header().Set("Access-Control-Allow-Origin", origin)
 			writer.Header().Set("Access-Control-Allow-Credentials", "true")
 			writer.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-CSRF-Token, Idempotency-Key, X-Request-ID")
 			writer.Header().Set("Access-Control-Expose-Headers", requestIDHeader)
 			writer.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE, OPTIONS")
-			writer.Header().Add("Vary", "Origin")
 		}
 		if request.Method == http.MethodOptions {
 			writer.WriteHeader(http.StatusNoContent)
@@ -396,6 +403,10 @@ func (server *Server) invalidCredentials(writer http.ResponseWriter) {
 }
 
 func (server *Server) internalError(writer http.ResponseWriter, request *http.Request, err error) {
+	if errors.Is(err, errPasswordBusy) {
+		writePasswordBusy(writer)
+		return
+	}
 	server.logger.Error("request failed", "error_type", fmt.Sprintf("%T", err), "request_id", request.Header.Get(requestIDHeader))
 	writeError(writer, http.StatusInternalServerError, "internal_error", "No pudimos completar la solicitud.")
 }

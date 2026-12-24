@@ -21,6 +21,8 @@ paths:
             schema:
               $ref: '#/components/schemas/LoginRequest'
       responses:
+        '503':
+          $ref: '#/components/responses/AuthBusy'
         '200':
           description: Sesión creada
           headers:
@@ -84,6 +86,8 @@ paths:
               properties:
                 currentPassword: {type: string, format: password, writeOnly: true}
       responses:
+        '503':
+          $ref: '#/components/responses/AuthBusy'
         '200':
           description: Sesión renovada con nuevas cookies de sesión y CSRF
           content:
@@ -130,6 +134,10 @@ paths:
             schema:
               $ref: '#/components/schemas/ActivateInvitationRequest'
       responses:
+        '429':
+          description: Demasiados intentos. Espera el intervalo indicado por Retry-After.
+        '503':
+          $ref: '#/components/responses/AuthBusy'
         '200':
           description: Cuenta activada
         '400':
@@ -162,6 +170,10 @@ paths:
             schema:
               $ref: '#/components/schemas/PasswordResetConfirmRequest'
       responses:
+        '429':
+          description: Demasiados intentos. Espera el intervalo indicado por Retry-After.
+        '503':
+          $ref: '#/components/responses/AuthBusy'
         '200':
           description: Contraseña actualizada y sesiones revocadas
         '400':
@@ -181,6 +193,14 @@ paths:
             schema:
               $ref: '#/components/schemas/PasswordChangeRequest'
       responses:
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          description: Demasiados intentos. Espera el intervalo indicado por Retry-After.
+        '503':
+          $ref: '#/components/responses/AuthBusy'
         '204':
           description: Contraseña actualizada y sesiones revocadas
         '401':
@@ -294,6 +314,8 @@ paths:
             schema:
               $ref: '#/components/schemas/StatusRequest'
       responses:
+        '503':
+          $ref: '#/components/responses/AuthBusy'
         '400':
           description: Datos inválidos o contraseña ausente
         '401':
@@ -340,6 +362,8 @@ paths:
             schema:
               $ref: '#/components/schemas/CreateInvitationRequest'
       responses:
+        '503':
+          $ref: '#/components/responses/AuthBusy'
         '400':
           description: Datos inválidos o contraseña ausente
         '401':
@@ -369,6 +393,8 @@ paths:
             schema:
               $ref: '#/components/schemas/RevokeRequest'
       responses:
+        '503':
+          $ref: '#/components/responses/AuthBusy'
         '204':
           description: Invitación revocada
         '400':
@@ -398,6 +424,8 @@ paths:
             schema:
               $ref: '#/components/schemas/StatusRequest'
       responses:
+        '503':
+          $ref: '#/components/responses/AuthBusy'
         '400':
           description: Datos inválidos o contraseña ausente
         '401':
@@ -425,6 +453,8 @@ paths:
             schema:
               $ref: '#/components/schemas/RevokeRequest'
       responses:
+        '503':
+          $ref: '#/components/responses/AuthBusy'
         '400':
           description: Datos inválidos o contraseña ausente
         '401':
@@ -453,6 +483,8 @@ paths:
             schema:
               $ref: '#/components/schemas/RoleRequest'
       responses:
+        '503':
+          $ref: '#/components/responses/AuthBusy'
         '400':
           description: Datos inválidos o contraseña ausente
         '401':
@@ -515,6 +547,8 @@ paths:
                 planCode:
                   $ref: '#/components/schemas/PlanCode'
       responses:
+        '503':
+          $ref: '#/components/responses/AuthBusy'
         '200':
           $ref: '#/components/responses/Subscription'
         '400':
@@ -555,6 +589,8 @@ paths:
                 amountMinor: {type: integer, minimum: 1, maximum: 999999999}
                 currency: {type: string, pattern: '^[A-Z]{3}$'}
       responses:
+        '503':
+          $ref: '#/components/responses/AuthBusy'
         '200':
           $ref: '#/components/responses/Subscription'
         '400':
@@ -610,6 +646,8 @@ paths:
                 version: {type: integer, format: int64, minimum: 1}
                 currentPassword: {type: string, format: password, writeOnly: true}
       responses:
+        '503':
+          $ref: '#/components/responses/AuthBusy'
         '200':
           $ref: '#/components/responses/Subscription'
         '400':
@@ -974,6 +1012,8 @@ paths:
             schema:
               $ref: '#/components/schemas/RevokeRequest'
       responses:
+        '503':
+          $ref: '#/components/responses/AuthBusy'
         '204':
           description: Revocar un dispositivo como administrador del cliente
         '400':
@@ -1671,6 +1711,12 @@ components:
                 minLength: 1
                 maxLength: 160
   responses:
+    AuthBusy:
+      description: Servicio de acceso ocupado temporalmente.
+      headers:
+        Retry-After:
+          description: Segundos de espera antes del siguiente intento.
+          schema: {type: integer, minimum: 1}
     TimingProposal:
       description: La revisión es independiente de los informes. Solo incluye código y vencimiento si hay una propuesta vigente.
       content:
@@ -1961,7 +2007,7 @@ components:
       properties:
         token:
           type: string
-          minLength: 32
+          pattern: '^[A-Za-z0-9_-]{43}$'
         password:
           type: string
           format: password
@@ -1983,7 +2029,7 @@ components:
       properties:
         token:
           type: string
-          minLength: 32
+          pattern: '^[A-Za-z0-9_-]{43}$'
         newPassword:
           type: string
           format: password

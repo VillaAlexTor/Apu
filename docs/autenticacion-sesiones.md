@@ -90,12 +90,33 @@ fuerzan cambios periódicos sin evidencia de compromiso.
 
 ## Controles
 
-- rate limiting y backoff para login y recuperación;
-- mensajes que no revelen si una cuenta existe;
-- cookie de sesión `HttpOnly`, `Secure` y `SameSite`; en desarrollo local se
-  permite HTTP y se elimina el prefijo `__Host-`;
-- token CSRF independiente, verificado contra el hash de la sesión;
-- reautenticación para roles, facturación y acciones destructivas.
+- El inicio de sesión admite ocho intentos por IP y por cuenta cada 15
+  minutos. Crear una sesión con éxito libera ambos contadores. El segundo
+  factor sigue siendo necesario donde corresponda.
+- La recuperación admite cinco solicitudes por IP y por cuenta en 15
+  minutos. Al alcanzar el límite se conserva la respuesta genérica `202`.
+  La activación y la confirmación del restablecimiento tienen contadores
+  independientes de ocho intentos por IP cada 15 minutos.
+- La confirmación de la contraseña actual comparte un límite de ocho
+  intentos por usuario cada 15 minutos entre las operaciones protegidas.
+  Una verificación correcta reinicia ese contador.
+- Los límites se mantienen en memoria por proceso. Antes de escalar a
+  varias réplicas hay que aplicar límites compartidos y configurar en el
+  perímetro el tratamiento de la IP del cliente. La API usa la dirección
+  de la conexión y descarta las cabeceras de IP enviadas por clientes.
+- Cada proceso admite cuatro cálculos de contraseña simultáneos. El
+  cuerpo de las solicitudes de autenticación se limita a 32 KiB. Si se
+  agota la capacidad de cálculo, `503 auth_busy` indica una espera breve.
+  Tanto `503` como `429` en estos controles incluyen `Retry-After`.
+- Las respuestas de acceso no revelan si una cuenta existe.
+- La cookie de sesión usa `HttpOnly`, `Secure` y `SameSite`. En desarrollo
+  local se permite HTTP y se elimina el prefijo `__Host-`.
+- El token CSRF independiente se comprueba contra el hash de la sesión.
+  Se rechazan cookies de sesión duplicadas y cabeceras de origen o CSRF
+  ambiguas. El panel solo reenvía a la API la cookie de sesión en sus
+  lecturas de servidor y rechaza redirecciones al consultar la API.
+- Los cambios de rol, la facturación y las acciones destructivas requieren
+  reautenticación.
 
 El TTL y los códigos de error deben quedar sincronizados con
 `api/openapi.yaml` y la configuración del entorno. La sesión inicial dura 12

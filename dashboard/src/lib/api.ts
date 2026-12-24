@@ -1,3 +1,5 @@
+import { csrfFromCookies } from "./auth-cookies";
+
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8081/api/v1";
 
 type APIErrorBody = { error?: { code?: string; message?: string } };
@@ -106,6 +108,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
     credentials: "include",
+    cache: "no-store",
+    redirect: "error",
     headers: {
       ...(init?.body ? { "Content-Type": "application/json" } : {}),
       ...init?.headers,
@@ -125,10 +129,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 function csrfToken(): string {
   if (typeof document === "undefined") return "";
-  const cookie = document.cookie
-    .split("; ")
-    .find((item) => item.startsWith("apu_csrf=") || item.startsWith("__Host-apu_csrf="));
-  return cookie ? decodeURIComponent(cookie.slice(cookie.indexOf("=") + 1)) : "";
+  return csrfFromCookies(document.cookie);
 }
 
 function mutation(method: "POST" | "PATCH" | "PUT" | "DELETE", body?: unknown, headers?: Record<string, string>): RequestInit {

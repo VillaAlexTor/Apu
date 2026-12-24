@@ -2,28 +2,60 @@ package database
 
 import (
 	"context"
+	"crypto/tls"
 	"database/sql"
 	"embed"
+	"errors"
 	"fmt"
+	"io/fs"
+	"strings"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
-	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
+	"github.com/pressly/goose/v3/lock"
 )
 
 //go:embed migrations/*.sql
 var migrations embed.FS
 
-func Open(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
-	if err := migrate(ctx, databaseURL); err != nil {
+// ParseConfig checks the driver's effective settings, including environment
+// defaults and every fallback, before even the first migration connection.
+func ParseConfig(databaseURL, environment string) (*pgxpool.Config, error) {
+	poolConfig, err := pgxpool.ParseConfig(databaseURL)
+	if err != nil || strings.TrimSpace(databaseURL) == "" {
+		// Driver errors can contain credentials and connection parameters.
+		return nil, errors.New("invalid APU_DATABASE_URL")
+	}
+	switch strings.TrimSpace(environment) {
+	case "", "local", "test", "ci":
+		return poolConfig, nil
+	case "staging", "production":
+	default:
+		return nil, errors.New("unsupported APU_ENV")
+	}
+	verified := func(host string, port uint16, cfg *tls.Config) bool {
+		network, _ := pgconn.NetworkAddress(host, port)
+		return network == "unix" || (cfg != nil && !cfg.InsecureSkipVerify && cfg.ServerName != "" && cfg.ServerName == host)
+	}
+	conn := poolConfig.ConnConfig
+	transportErr := errors.New("staging and production require sslmode=verify-full on every PostgreSQL TCP connection")
+	if !verified(conn.Host, conn.Port, conn.TLSConfig) {
+		return nil, transportErr
+	}
+	for _, fallback := range conn.Fallbacks {
+		if !verified(fallback.Host, fallback.Port, fallback.TLSConfig) {
+			return nil, transportErr
+		}
+	}
+	return poolConfig, nil
+}
+
+func Open(ctx context.Context, poolConfig *pgxpool.Config) (*pgxpool.Pool, error) {
+	if err := migrate(ctx, poolConfig); err != nil {
 		return nil, err
 	}
-
-	poolConfig, err := pgxpool.ParseConfig(databaseURL)
-	if err != nil {
-		return nil, fmt.Errorf("parse database configuration: %w", err)
-	}
-	poolConfig.ConnConfig.RuntimeParams["application_name"] = "apu-api"
 
 	pool, err := pgxpool.NewWithConfig(ctx, poolConfig)
 	if err != nil {
@@ -36,19 +68,30 @@ func Open(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
 	return pool, nil
 }
 
-func migrate(ctx context.Context, databaseURL string) error {
-	db, err := sql.Open("pgx", databaseURL)
-	if err != nil {
-		return fmt.Errorf("open migration database: %w", err)
-	}
+func migrate(ctx context.Context, config *pgxpool.Config) error {
+	db := stdlib.OpenDB(*config.ConnConfig)
 	defer db.Close()
 
-	goose.SetBaseFS(migrations)
-	if err := goose.SetDialect("postgres"); err != nil {
-		return fmt.Errorf("set migration dialect: %w", err)
+	provider, err := MigrationProvider(db)
+	if err != nil {
+		return err
 	}
-	if err := goose.UpContext(ctx, db, "migrations"); err != nil {
+	if _, err := provider.Up(ctx); err != nil {
 		return fmt.Errorf("apply migrations: %w", err)
 	}
 	return nil
+}
+
+// MigrationProvider avoids process-global configuration and serializes DDL
+// when multiple API or administration processes start together.
+func MigrationProvider(db *sql.DB) (*goose.Provider, error) {
+	files, err := fs.Sub(migrations, "migrations")
+	if err != nil {
+		return nil, err
+	}
+	locker, err := lock.NewPostgresSessionLocker(lock.WithLockTimeout(1, 60))
+	if err != nil {
+		return nil, err
+	}
+	return goose.NewProvider(goose.DialectPostgres, db, files, goose.WithSessionLocker(locker))
 }

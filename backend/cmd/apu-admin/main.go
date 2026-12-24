@@ -30,6 +30,11 @@ func run(logger *slog.Logger) error {
 	if databaseURL == "" || email == "" || displayName == "" || plainPassword == "" {
 		return errors.New("APU_DATABASE_URL, APU_BOOTSTRAP_EMAIL, APU_BOOTSTRAP_NAME and APU_BOOTSTRAP_PASSWORD are required")
 	}
+	cfg, err := database.ParseConfig(databaseURL, os.Getenv("APU_ENV"))
+	if err != nil {
+		return err
+	}
+	cfg.ConnConfig.RuntimeParams["application_name"] = "apu-admin"
 	parsedAddress, err := mail.ParseAddress(email)
 	if err != nil || strings.ToLower(parsedAddress.Address) != email {
 		return errors.New("APU_BOOTSTRAP_EMAIL must be a valid email address")
@@ -44,7 +49,7 @@ func run(logger *slog.Logger) error {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	pool, err := database.Open(ctx, databaseURL)
+	pool, err := database.Open(ctx, cfg)
 	if err != nil {
 		return errors.New("could not connect to PostgreSQL or migrate the database")
 	}

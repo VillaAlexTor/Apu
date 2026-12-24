@@ -55,7 +55,7 @@ func TestLocationPostgres(t *testing.T) {
 	check(err, nil)
 	var logs bytes.Buffer
 	server, err := New(identity.NewStore(pool), family.NewStore(pool), subscription.NewStore(pool, time.Hour, false), store.Store,
-		slog.New(slog.NewJSONHandler(&logs, nil)), Config{Locations: store, AllowedOrigin: "http://localhost:3001"})
+		slog.New(slog.NewJSONHandler(&logs, nil)), Config{Attempts: testAttempts(t, pool), Locations: store, AllowedOrigin: "http://localhost:3001"})
 	check(err, nil)
 	h := server.Handler(http.NotFound, http.NotFound)
 	seedSession(t, pool, testUserID, "tutor", false)

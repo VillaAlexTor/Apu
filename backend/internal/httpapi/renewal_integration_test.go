@@ -35,7 +35,7 @@ func TestSessionRenewalPostgres(t *testing.T) {
 	seedSession(t, pool, testUserID, "pending", false)
 	seedSession(t, pool, testUserID, "old", true)
 	store := identity.NewStore(pool)
-	server, err := New(store, nil, nil, nil, slog.New(slog.NewJSONHandler(io.Discard, nil)), Config{AllowedOrigin: "http://localhost:3001", SessionTTL: 2 * time.Hour})
+	server, err := New(store, nil, nil, nil, slog.New(slog.NewJSONHandler(io.Discard, nil)), Config{Attempts: testAttempts(t, pool), AllowedOrigin: "http://localhost:3001", SessionTTL: 2 * time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}

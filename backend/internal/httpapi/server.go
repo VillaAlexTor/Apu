@@ -10,8 +10,8 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -34,6 +34,8 @@ type identityStore interface {
 }
 
 type Config struct {
+	Attempts                AttemptStore
+	TrustedProxies          []netip.Prefix
 	Reports                 *device.Reports
 	Locations               *device.Locations
 	AllowedOrigin           string
@@ -45,7 +47,7 @@ type Config struct {
 	ExposeDevelopmentTokens bool
 }
 
-const Version = "0.12.0"
+const Version = "0.13.0"
 
 type Server struct {
 	live              changes
@@ -53,14 +55,15 @@ type Server struct {
 	families          familyStore
 	subscriptions     subscriptionStore
 	devices           deviceStore
-	pairingLimiter    *loginLimiter
-	deviceLimiter     *loginLimiter
+	pairingLimiter    attemptLimiter
+	deviceLimiter     attemptLimiter
 	platform          platformStore
 	security          securityStore
 	logger            *slog.Logger
 	config            Config
-	limiter           *loginLimiter
-	resetLimiter      *loginLimiter
+	limiter           attemptLimiter
+	resetLimiter      attemptLimiter
+	challengeLimiter  attemptLimiter
 	passwordSlots     chan struct{}
 	dummyPasswordHash string
 	mfaEncryptor      *mfa.Encryptor
@@ -72,6 +75,9 @@ type contextKey string
 const sessionContextKey contextKey = "session"
 
 func New(store identityStore, families familyStore, subscriptions subscriptionStore, devices deviceStore, logger *slog.Logger, config Config) (*Server, error) {
+	if config.Attempts == nil {
+		return nil, errors.New("attempt store is required")
+	}
 	dummyHash, err := password.Hash("invalid-account-password")
 	if err != nil {
 		return nil, err
@@ -92,14 +98,15 @@ func New(store identityStore, families familyStore, subscriptions subscriptionSt
 		families:          families,
 		subscriptions:     subscriptions,
 		devices:           devices,
-		pairingLimiter:    newLoginLimiter(12, 5*time.Minute),
-		deviceLimiter:     newLoginLimiter(120, 5*time.Minute),
+		pairingLimiter:    attemptLimiter{config.Attempts, "pairing", 12, 5 * time.Minute},
+		deviceLimiter:     attemptLimiter{config.Attempts, "device", 120, 5 * time.Minute},
 		platform:          platformStoreFrom(store),
 		security:          securityStoreFrom(store),
 		logger:            logger.With("service", "apu-api", "version", Version),
 		config:            config,
-		limiter:           newLoginLimiter(8, 15*time.Minute),
-		resetLimiter:      newLoginLimiter(5, 15*time.Minute),
+		limiter:           attemptLimiter{config.Attempts, "auth", 8, 15 * time.Minute},
+		resetLimiter:      attemptLimiter{config.Attempts, "recovery", 5, 15 * time.Minute},
+		challengeLimiter:  attemptLimiter{config.Attempts, "challenge", 120, 5 * time.Minute},
 		passwordSlots:     make(chan struct{}, 4),
 		dummyPasswordHash: dummyHash,
 		mfaEncryptor:      encryptor,
@@ -111,6 +118,7 @@ func (server *Server) Handler(healthHandler, readinessHandler http.HandlerFunc) 
 	router := chi.NewRouter()
 	router.Use(server.requestLogger)
 	router.Use(server.cors)
+	router.Use(server.proxyAddress)
 	router.NotFound(func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "El recurso solicitado no existe.")
 	})
@@ -130,12 +138,15 @@ func (server *Server) Handler(healthHandler, readinessHandler http.HandlerFunc) 
 	router.Route("/api/v1/auth", func(router chi.Router) {
 		router.Use(func(next http.Handler) http.Handler { return http.MaxBytesHandler(next, 32<<10) })
 		router.Post("/login", server.login)
-		router.With(server.limitLinkAttempts("activate")).Post("/activate", server.activateInvitation)
+		router.With(server.limiter.byIP("activate")).Post("/activate", server.activateInvitation)
 		router.Post("/password/reset/request", server.requestPasswordReset)
-		router.With(server.limitLinkAttempts("reset-confirm")).Post("/password/reset/confirm", server.confirmPasswordReset)
-		router.Post("/mfa/enroll", server.startMFAEnrollment)
-		router.Post("/mfa/enroll/confirm", server.confirmMFAEnrollment)
-		router.Post("/mfa/verify", server.verifyMFA)
+		router.With(server.limiter.byIP("reset-confirm")).Post("/password/reset/confirm", server.confirmPasswordReset)
+		router.Route("/mfa", func(router chi.Router) {
+			router.Use(server.challengeLimiter.byIP("mfa"))
+			router.Post("/enroll", server.startMFAEnrollment)
+			router.Post("/enroll/confirm", server.confirmMFAEnrollment)
+			router.Post("/verify", server.verifyMFA)
+		})
 		router.Group(func(router chi.Router) {
 			router.Use(server.authenticate)
 			router.Get("/me", server.me)
@@ -186,9 +197,8 @@ func (server *Server) Handler(healthHandler, readinessHandler http.HandlerFunc) 
 }
 
 func (server *Server) login(writer http.ResponseWriter, request *http.Request) {
-	clientKey := remoteIP(request.RemoteAddr)
-	if !server.limiter.allow(clientKey) {
-		writeAttemptLimit(writer)
+	clientKey := clientIP(request)
+	if !server.limiter.admit(writer, request, clientKey, tooManyAttempts) {
 		return
 	}
 
@@ -205,8 +215,7 @@ func (server *Server) login(writer http.ResponseWriter, request *http.Request) {
 		server.invalidCredentials(writer)
 		return
 	}
-	if !server.limiter.allow(accountKey(email)) {
-		writeAttemptLimit(writer)
+	if !server.limiter.admit(writer, request, accountKey(email), tooManyAttempts) {
 		return
 	}
 
@@ -337,7 +346,7 @@ func (server *Server) cors(next http.Handler) http.Handler {
 			writer.Header().Set("Access-Control-Allow-Origin", origin)
 			writer.Header().Set("Access-Control-Allow-Credentials", "true")
 			writer.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-CSRF-Token, Idempotency-Key, X-Request-ID")
-			writer.Header().Set("Access-Control-Expose-Headers", requestIDHeader)
+			writer.Header().Set("Access-Control-Expose-Headers", requestIDHeader+", Retry-After")
 			writer.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE, OPTIONS")
 		}
 		if request.Method == http.MethodOptions {
@@ -442,12 +451,4 @@ func writeError(writer http.ResponseWriter, status int, code, message string) {
 func sessionFromContext(ctx context.Context) identity.Session {
 	session, _ := ctx.Value(sessionContextKey).(identity.Session)
 	return session
-}
-
-func remoteIP(remoteAddress string) string {
-	host, _, err := net.SplitHostPort(remoteAddress)
-	if err != nil {
-		return remoteAddress
-	}
-	return host
 }

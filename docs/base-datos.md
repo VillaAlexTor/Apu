@@ -156,6 +156,15 @@ y revalida al emisor. El mantenimiento purga esas filas y el disparador
 La revisión se conserva tras la retirada para rechazar escrituras antiguas.
 Las reglas y los paquetes elegidos se guardan únicamente en Android.
 
+## Intentos compartidos
+
+`00015_attempt_windows.sql` agrega `attempt_windows`. La clave primaria
+es un identificador opaco de 32 bytes. Solo se guardan además un entero
+positivo y un vencimiento indexado. El reloj de PostgreSQL fija las
+ventanas de todas las instancias. La reversión descarta los contadores
+en curso y requiere retirar primero todos los procesos que los usan.
+Consulta el [procedimiento de despliegue](limites-compartidos.md).
+
 ## Informes de tiempo de uso
 
 `00013_usage_reports.sql` crea un registro cifrado por vínculo y fecha

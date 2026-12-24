@@ -250,6 +250,7 @@ func testHandlerWithFamilies(t *testing.T, store identityStore, families familyS
 	t.Helper()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	server, err := New(store, families, nil, nil, logger, Config{
+		Attempts:      &memoryAttempts{},
 		AllowedOrigin: "http://localhost:3001",
 		SessionTTL:    12 * time.Hour,
 	})

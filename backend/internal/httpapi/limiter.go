@@ -1,18 +1,18 @@
 package httpapi
 
 import (
+	"context"
 	"crypto/sha256"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/VillaAlexTor/Apu/backend/internal/password"
 )
 
-// Keep email addresses out of the in-memory counters. Apply the same
-// normalization and budget whether the account exists or not.
+// Apply the same normalization and budget whether the account exists or not.
 func accountKey(email string) string {
 	digest := sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(email))))
 	return "account:" + string(digest[:])
@@ -20,14 +20,13 @@ func accountKey(email string) string {
 
 func writeAttemptLimit(w http.ResponseWriter) {
 	w.Header().Set("Retry-After", "900")
-	writeError(w, http.StatusTooManyRequests, "rate_limited", "Demasiados intentos. Inténtalo más tarde.")
+	writeError(w, http.StatusTooManyRequests, "rate_limited", tooManyAttempts)
 }
 
-func (server *Server) limitLinkAttempts(action string) func(http.Handler) http.Handler {
+func (l *attemptLimiter) byIP(action string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if !server.limiter.allow(action + ":" + remoteIP(r.RemoteAddr)) {
-				writeAttemptLimit(w)
+			if !l.admit(w, r, action+":"+clientIP(r), tooManyAttempts) {
 				return
 			}
 			next.ServeHTTP(w, r)
@@ -64,58 +63,50 @@ func writePasswordBusy(w http.ResponseWriter) {
 	writeError(w, http.StatusServiceUnavailable, "auth_busy", "El servicio de acceso está ocupado. Vuelve a intentarlo en unos segundos.")
 }
 
-type attemptWindow struct {
-	count     int
-	expiresAt time.Time
+// AttemptStore is mandatory. The only in-process implementation lives in tests.
+type AttemptStore interface {
+	Allow(context.Context, string, string, int, time.Duration) (bool, error)
+	Reset(context.Context, string, ...string) error
 }
 
-type loginLimiter struct {
-	mu        sync.Mutex
-	attempts  map[string]attemptWindow
-	nextSweep time.Time
-	limit     int
-	window    time.Duration
-	now       func() time.Time
+type attemptLimiter struct {
+	store  AttemptStore
+	scope  string
+	limit  int
+	window time.Duration
 }
 
-func newLoginLimiter(limit int, window time.Duration) *loginLimiter {
-	return &loginLimiter{
-		attempts: make(map[string]attemptWindow),
-		limit:    limit,
-		window:   window,
-		now:      time.Now,
+const tooManyAttempts = "Demasiados intentos. Inténtalo más tarde."
+
+var errAttemptsUnavailable = errors.New("attempt store unavailable")
+
+func (l *attemptLimiter) allow(ctx context.Context, key string) (bool, error) {
+	allowed, err := l.store.Allow(ctx, l.scope, key, l.limit, l.window)
+	if err != nil {
+		return false, errAttemptsUnavailable
 	}
+	return allowed, nil
 }
 
-func (limiter *loginLimiter) allow(key string) bool {
-	limiter.mu.Lock()
-	defer limiter.mu.Unlock()
-
-	now := limiter.now()
-	// Discard inactive clients, including abandoned pairing attempts.
-	if !now.Before(limiter.nextSweep) {
-		for k, attempt := range limiter.attempts {
-			if !now.Before(attempt.expiresAt) {
-				delete(limiter.attempts, k)
-			}
-		}
-		limiter.nextSweep = now.Add(min(limiter.window, time.Minute))
+func (l *attemptLimiter) reset(ctx context.Context, keys ...string) error {
+	if err := l.store.Reset(ctx, l.scope, keys...); err != nil {
+		return errAttemptsUnavailable
 	}
-	attempt := limiter.attempts[key]
-	if !now.Before(attempt.expiresAt) {
-		attempt = attemptWindow{expiresAt: now.Add(limiter.window)}
-	}
-	if attempt.count >= limiter.limit {
-		limiter.attempts[key] = attempt
-		return false
-	}
-	attempt.count++
-	limiter.attempts[key] = attempt
-	return true
+	return nil
 }
 
-func (limiter *loginLimiter) reset(key string) {
-	limiter.mu.Lock()
-	defer limiter.mu.Unlock()
-	delete(limiter.attempts, key)
+func writeAttemptsUnavailable(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", "2")
+	writeError(w, http.StatusServiceUnavailable, "limits_unavailable", "No se pudo verificar el límite. Vuelve a intentarlo en unos segundos.")
+}
+
+func (l *attemptLimiter) admit(w http.ResponseWriter, r *http.Request, key, message string) bool {
+	allowed, err := l.allow(r.Context(), key)
+	if err != nil {
+		writeAttemptsUnavailable(w)
+	} else if !allowed {
+		w.Header().Set("Retry-After", strconv.Itoa(int(l.window/time.Second)))
+		writeError(w, http.StatusTooManyRequests, "rate_limited", message)
+	}
+	return allowed
 }

@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: APU API
-  version: 0.12.0
+  version: 0.13.0
   description: Contrato versionado de la API de APU.
   license:
     name: Uso privado; todos los derechos reservados
@@ -155,9 +155,9 @@ paths:
               $ref: '#/components/schemas/PasswordResetRequest'
       responses:
         '202':
-          description: Solicitud aceptada con respuesta uniforme
-        '429':
-          description: Demasiadas solicitudes de recuperación
+          description: Respuesta uniforme incluso si se agotaron los intentos por IP o cuenta
+        '503':
+          $ref: '#/components/responses/LimitsUnavailable'
   /auth/password/reset/confirm:
     post:
       operationId: confirmPasswordReset
@@ -217,6 +217,10 @@ paths:
             schema:
               $ref: '#/components/schemas/MFAChallengeRequest'
       responses:
+        '503':
+          $ref: '#/components/responses/LimitsUnavailable'
+        '429':
+          $ref: '#/components/responses/ChallengeLimit'
         '200':
           description: Secreto TOTP y URI de aprovisionamiento
         '401':
@@ -233,6 +237,10 @@ paths:
             schema:
               $ref: '#/components/schemas/MFAVerificationRequest'
       responses:
+        '503':
+          $ref: '#/components/responses/LimitsUnavailable'
+        '429':
+          $ref: '#/components/responses/ChallengeLimit'
         '200':
           description: MFA activado y sesión administrativa creada
         '401':
@@ -249,6 +257,10 @@ paths:
             schema:
               $ref: '#/components/schemas/MFAVerificationRequest'
       responses:
+        '503':
+          $ref: '#/components/responses/LimitsUnavailable'
+        '429':
+          $ref: '#/components/responses/ChallengeLimit'
         '200':
           description: Segundo factor verificado y sesión creada
         '401':
@@ -843,6 +855,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/CSRFToken'
       responses:
+        '503':
+          $ref: '#/components/responses/LimitsUnavailable'
         '201':
           description: Generar código de un solo uso por cinco minutos
           content:
@@ -919,6 +933,8 @@ paths:
             schema:
               $ref: '#/components/schemas/PreviewRequest'
       responses:
+        '503':
+          $ref: '#/components/responses/LimitsUnavailable'
         '200':
           description: Identificar a los destinatarios antes de confirmar
           content:
@@ -949,6 +965,8 @@ paths:
             schema:
               $ref: '#/components/schemas/PairingConfirmation'
       responses:
+        '503':
+          $ref: '#/components/responses/LimitsUnavailable'
         '201':
           description: Registrar clave pública y consentimiento sin activar módulos
           content:
@@ -1042,6 +1060,8 @@ paths:
             schema:
               $ref: '#/components/schemas/DeviceProof'
       responses:
+        '503':
+          $ref: '#/components/responses/LimitsUnavailable'
         '200':
           description: Consultar el vínculo con firma del dispositivo
           content:
@@ -1074,6 +1094,8 @@ paths:
             schema:
               $ref: '#/components/schemas/DeviceProof'
       responses:
+        '503':
+          $ref: '#/components/responses/LimitsUnavailable'
         '204':
           description: Desvincular desde el propio dispositivo
         '400':
@@ -1100,6 +1122,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/CSRFToken'
       responses:
+        '503':
+          $ref: '#/components/responses/LimitsUnavailable'
         '201':
           description: Se requiere confirmación en el teléfono
           content:
@@ -1167,6 +1191,8 @@ paths:
           description: Evento del cursor. Requiere before.
           schema: {type: string, format: uuid}
       responses:
+        '503':
+          $ref: '#/components/responses/LimitsUnavailable'
         '200':
           description: Puntos ordenados desde el más reciente
           content:
@@ -1225,6 +1251,8 @@ paths:
       security: [{sessionCookie: []}]
       description: Requiere Origin exacto. Cada mensaje refresh indica que se debe consultar el recurso HTTP.
       responses:
+        '503':
+          $ref: '#/components/responses/LimitsUnavailable'
         '101':
           description: Conexión WebSocket establecida
         '400':
@@ -1320,6 +1348,8 @@ paths:
             schema:
               $ref: '#/components/schemas/LocationGrant'
       responses:
+        '503':
+          $ref: '#/components/responses/LimitsUnavailable'
         '204':
           description: Decisión registrada
         '400':
@@ -1345,6 +1375,8 @@ paths:
             schema:
               $ref: '#/components/schemas/DeviceProof'
       responses:
+        '503':
+          $ref: '#/components/responses/LimitsUnavailable'
         '204':
           description: Decisión registrada
         '400':
@@ -1365,6 +1397,8 @@ paths:
       summary: Consultar los informes compartidos de los últimos siete días en Bolivia
       security: [{sessionCookie: []}]
       responses:
+        '503':
+          $ref: '#/components/responses/LimitsUnavailable'
         '200':
           description: Días compartidos en orden descendente. Un día ausente no implica cero minutos.
           content:
@@ -1405,6 +1439,8 @@ paths:
       security: [{sessionCookie: []}]
       description: Se exige Origin exacto y autorización de lectura. El único mensaje es refresh.
       responses:
+        '503':
+          $ref: '#/components/responses/LimitsUnavailable'
         '101':
           description: Conexión WebSocket establecida
         '400':
@@ -1427,6 +1463,8 @@ paths:
       summary: Consultar la revisión y la propuesta vigente en la familia
       security: [{sessionCookie: []}]
       responses:
+        '503':
+          $ref: '#/components/responses/LimitsUnavailable'
         '200':
           $ref: '#/components/responses/TimingProposal'
         '400':
@@ -1458,6 +1496,8 @@ paths:
                 code:
                   $ref: '#/components/schemas/TimingCode'
       responses:
+        '503':
+          $ref: '#/components/responses/LimitsUnavailable'
         '200':
           $ref: '#/components/responses/TimingProposal'
         '400':
@@ -1488,6 +1528,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/CSRFToken'
       responses:
+        '503':
+          $ref: '#/components/responses/LimitsUnavailable'
         '200':
           $ref: '#/components/responses/TimingProposal'
         '400':
@@ -1517,6 +1559,8 @@ paths:
             schema:
               $ref: '#/components/schemas/DeviceProof'
       responses:
+        '503':
+          $ref: '#/components/responses/LimitsUnavailable'
         '200':
           $ref: '#/components/responses/TimingProposal'
         '400':
@@ -1548,6 +1592,8 @@ paths:
             schema:
               $ref: '#/components/schemas/UsageFields'
       responses:
+        '503':
+          $ref: '#/components/responses/LimitsUnavailable'
         '204':
           description: Informe guardado o reintento idéntico
         '400':
@@ -1578,6 +1624,8 @@ paths:
             schema:
               $ref: '#/components/schemas/DeviceProof'
       responses:
+        '503':
+          $ref: '#/components/responses/LimitsUnavailable'
         '204':
           description: Borrado confirmado y revisión avanzada
         '400':
@@ -1618,6 +1666,8 @@ paths:
                   items:
                     $ref: '#/components/schemas/LocationSample'
       responses:
+        '503':
+          $ref: '#/components/responses/LimitsUnavailable'
         '202':
           description: Lote aceptado o ya confirmado
         '400':
@@ -1711,8 +1761,20 @@ components:
                 minLength: 1
                 maxLength: 160
   responses:
+    ChallengeLimit:
+      description: Se alcanzó el límite compartido de solicitudes de segundo factor.
+      headers:
+        Retry-After:
+          description: Segundos de espera antes del siguiente intento.
+          schema: {type: integer, minimum: 1}
+    LimitsUnavailable:
+      description: No se pudo comprobar el límite compartido (limits_unavailable).
+      headers:
+        Retry-After:
+          description: Segundos de espera antes del siguiente intento.
+          schema: {type: integer, minimum: 1}
     AuthBusy:
-      description: Servicio de acceso ocupado temporalmente.
+      description: Capacidad de contraseñas agotada (auth_busy) o límite compartido no disponible (limits_unavailable).
       headers:
         Retry-After:
           description: Segundos de espera antes del siguiente intento.

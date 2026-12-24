@@ -33,6 +33,7 @@ func authTestServer(t *testing.T) (*Server, *authTestStore, http.Handler) {
 		CSRFHash: csrf[:], User: identity.User{ID: "synthetic", Status: "active"},
 	}}, stubPlatformStore: &stubPlatformStore{}}
 	s, err := New(store, nil, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), Config{
+		Attempts:      &memoryAttempts{},
 		AllowedOrigin: "http://localhost:3001", SessionTTL: time.Hour,
 	})
 	if err != nil {
@@ -57,8 +58,8 @@ func authPost(h http.Handler, path, body, remote string) *httptest.ResponseRecor
 func TestAccountAttemptWindows(t *testing.T) {
 	s, store, h := authTestServer(t)
 	const first, other = "192.0.2.1:1000", "192.0.2.2:1000"
-	s.limiter = newLoginLimiter(1, 15*time.Minute)
-	s.resetLimiter = newLoginLimiter(1, 15*time.Minute)
+	s.limiter = attemptLimiter{&memoryAttempts{}, "unit", 1, 15 * time.Minute}
+	s.resetLimiter = attemptLimiter{&memoryAttempts{}, "unit", 1, 15 * time.Minute}
 	if w := authPost(h, "login", `{"email":" User@example.invalid ","password":"test"}`, first); w.Code != 401 {
 		t.Fatalf("first attempt: %d", w.Code)
 	}
@@ -78,7 +79,7 @@ func TestAccountAttemptWindows(t *testing.T) {
 
 func TestReauthenticationBudgetIsShared(t *testing.T) {
 	s, _, h := authTestServer(t)
-	s.limiter = newLoginLimiter(1, 15*time.Minute)
+	s.limiter = attemptLimiter{&memoryAttempts{}, "unit", 1, 15 * time.Minute}
 	const body = `{"currentPassword":"incorrect","newPassword":"new test value only"}`
 	if w := authPost(h, "password/change", body, "192.0.2.1:1000"); w.Code != 401 {
 		t.Fatalf("expected invalid current password, got %d", w.Code)
@@ -95,7 +96,7 @@ func TestReauthenticationBudgetIsShared(t *testing.T) {
 
 func TestLinkLimitsAndPasswordCapacity(t *testing.T) {
 	s, _, h := authTestServer(t)
-	s.limiter = newLoginLimiter(2, 15*time.Minute)
+	s.limiter = attemptLimiter{&memoryAttempts{}, "unit", 2, 15 * time.Minute}
 	token, _, err := identity.NewSecret()
 	if err != nil {
 		t.Fatal(err)

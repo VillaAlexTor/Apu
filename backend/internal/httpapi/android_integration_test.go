@@ -56,7 +56,7 @@ func TestEmulatorRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	app, err := New(identity.NewStore(pool), family.NewStore(pool), subscription.NewStore(pool, time.Hour, false), devices,
-		slog.New(slog.NewJSONHandler(io.Discard, nil)), Config{Locations: locations, Reports: reports})
+		slog.New(slog.NewJSONHandler(io.Discard, nil)), Config{Attempts: testAttempts(t, pool), Locations: locations, Reports: reports})
 	if err != nil {
 		t.Fatal(err)
 	}

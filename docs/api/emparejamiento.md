@@ -31,12 +31,12 @@ invalida los códigos afectados. Restablecer el acceso exige emitir otro código
 Los dispositivos ya vinculados se conservan. El QR se construye
 localmente con el mismo texto. Nunca se transmite en la URL. La primera mitad
 permite ubicar el registro mediante un hash. El hash completo valida el código.
-Tras cinco fallos para el mismo selector se bloquea. Cada instancia admite
+Tras cinco fallos para el mismo selector se bloquea. La API admite en total
 doce emisiones por usuario cada cinco minutos. En esa misma ventana, la vista
 previa y la confirmación comparten doce intentos por IP. La consulta de estado
 y la desvinculación tienen límites independientes de 120 solicitudes por IP
 cada una. Agotar los intentos de código o las consultas de estado no bloquea
-la desvinculación. Con varias réplicas se necesita un límite compartido.
+la desvinculación. Los [límites se comparten entre réplicas](../limites-compartidos.md).
 
 ## Desde la instalación
 

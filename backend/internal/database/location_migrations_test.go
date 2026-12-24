@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -16,6 +17,27 @@ import (
 // This test deliberately rolls back DDL. Connect only to a fresh database
 // named by this test, never run a migration against the source URL.
 func TestLocationMigrationRoundTrip(t *testing.T) {
+	dsn := scratchDatabase(t)
+	base, err := url.Parse(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := strings.TrimPrefix(base.Path, "/")
+	ctx := t.Context()
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var actual string
+	if err = db.QueryRowContext(ctx, "SELECT current_database()").Scan(&actual); err != nil || actual != name {
+		t.Fatal("unexpected migration target")
+	}
+	testLocationSchema(t, db)
+}
+
+func scratchDatabase(t *testing.T) string {
+	t.Helper()
 	dsn := os.Getenv("APU_TEST_DATABASE_URL")
 	if dsn == "" {
 		t.Skip("requires a temporary PostgreSQL test cluster")
@@ -29,27 +51,53 @@ func TestLocationMigrationRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal("could not connect to the test cluster")
 	}
-	defer admin.Close(context.Background())
+	t.Cleanup(func() { admin.Close(context.Background()) })
 	name := "apu_ddl_" + strings.ToLower(rand.Text())
 	quoted := pgx.Identifier{name}.Sanitize()
 	if _, err := admin.Exec(ctx, "CREATE DATABASE "+quoted); err != nil {
 		t.Fatal(err)
 	}
-	defer func() {
+	t.Cleanup(func() {
 		if _, err := admin.Exec(context.Background(), "DROP DATABASE "+quoted); err != nil {
 			t.Error(err)
 		}
-	}()
+	})
 	base.Path = "/" + name
-	db, err := sql.Open("pgx", base.String())
-	if err != nil {
-		t.Fatal(err)
+	return base.String()
+}
+
+func TestConcurrentMigrationStartup(t *testing.T) {
+	dsn := scratchDatabase(t)
+	ctx := t.Context()
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for range 3 {
+		wg.Go(func() {
+			<-start
+			cfg, err := ParseConfig(dsn, "test")
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			pool, err := Open(ctx, cfg)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			defer pool.Close()
+			var n int
+			if err := pool.QueryRow(ctx, "SELECT count(*) FROM goose_db_version WHERE version_id=15 AND is_applied").Scan(&n); err != nil || n != 1 {
+				t.Errorf("concurrent migration: count=%d err=%v", n, err)
+			}
+		})
 	}
-	defer db.Close()
-	var actual string
-	if err = db.QueryRowContext(ctx, "SELECT current_database()").Scan(&actual); err != nil || actual != name {
-		t.Fatal("unexpected migration target")
-	}
+	close(start)
+	wg.Wait()
+}
+
+func testLocationSchema(t *testing.T, db *sql.DB) {
+	ctx := t.Context()
+	var err error
 	goose.SetBaseFS(migrations)
 	check := func(err error) {
 		t.Helper()
@@ -110,7 +158,7 @@ func TestLocationMigrationRoundTrip(t *testing.T) {
 	check(goose.UpContext(ctx, db, "migrations"))
 	version, err := goose.GetDBVersionContext(ctx, db)
 	check(err)
-	if version < 14 {
+	if version < 15 {
 		t.Fatal("failed to reapply location schema")
 	}
 }

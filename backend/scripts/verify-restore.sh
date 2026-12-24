@@ -49,6 +49,9 @@ BEGIN
     IF current_database() !~ '^apu_restore_[0-9a-f]{32}$' THEN
         RAISE EXCEPTION 'Unexpected restore target';
     END IF;
+    IF NOT EXISTS (SELECT 1 FROM attempt_windows WHERE attempts > 0 AND octet_length(bucket) = 32) THEN
+        RAISE EXCEPTION 'Missing shared attempt counters after restore';
+    END IF;
     IF NOT EXISTS (
         SELECT 1 FROM subscriptions s
         JOIN families f ON f.tenant_id=s.tenant_id

@@ -19,7 +19,15 @@ const expired = " WHERE expires_at < now() - interval '1 hour' ORDER BY expires_
 const locked = " FOR UPDATE SKIP LOCKED"
 
 const expiredUsage = " WHERE day < (now() AT TIME ZONE 'America/La_Paz')::date - 6 ORDER BY day LIMIT $1"
-const expiredProposals = " WHERE expires_at <= now() ORDER BY expires_at LIMIT $1"
+const dueNow = " WHERE expires_at <= now() ORDER BY expires_at LIMIT $1"
+const removeAttempts = "DELETE FROM attempt_windows WHERE bucket IN (SELECT bucket FROM attempt_windows" + dueNow + locked + ")"
+
+// ExpireAttempts bounds the lifetime of transient counters even when the
+// operator hasn't enabled the separate retention job for user data.
+func ExpireAttempts(ctx context.Context, pool *pgxpool.Pool) (int64, error) {
+	tag, err := pool.Exec(ctx, removeAttempts, MaxBatch)
+	return tag.RowsAffected(), err
+}
 
 const expiredLocations = `SELECT l.device_id,l.event_id FROM location_samples l
  JOIN devices d ON d.id=l.device_id
@@ -34,8 +42,10 @@ type category struct {
 
 // The identifiers are part of the queries, never command-line arguments.
 var categories = []category{
-	{"limit_proposals", "SELECT count(*) FROM (SELECT 1 FROM limit_proposals" + expiredProposals + ") AS candidates",
-		"DELETE FROM limit_proposals WHERE device_id IN (SELECT device_id FROM limit_proposals" + expiredProposals + locked + ")"},
+	{"attempt_windows", "SELECT count(*) FROM (SELECT 1 FROM attempt_windows" + dueNow + ") AS candidates",
+		removeAttempts},
+	{"limit_proposals", "SELECT count(*) FROM (SELECT 1 FROM limit_proposals" + dueNow + ") AS candidates",
+		"DELETE FROM limit_proposals WHERE device_id IN (SELECT device_id FROM limit_proposals" + dueNow + locked + ")"},
 	{"usage_reports", "SELECT count(*) FROM (SELECT 1 FROM usage_reports" + expiredUsage + ") AS candidates",
 		"DELETE FROM usage_reports WHERE (device_id,day) IN (SELECT device_id,day FROM usage_reports" + expiredUsage + locked + ")"},
 	{"location_batches", "SELECT count(*) FROM (SELECT 1 FROM location_batches" + expired + ") AS candidates",

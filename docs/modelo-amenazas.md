@@ -31,7 +31,7 @@
 | T-04 | Repudiation | Negación de acceso o comando | auditoría inmutable con actor, acción, objetivo y hora | tests de eventos de auditoría |
 | T-05 | Information disclosure | IDOR entre familias | autorización centralizada y consultas con `family_id` | matriz de autorización |
 | T-06 | Information disclosure | Filtración por logs | redacción de tokens, coordenadas y secretos | revisión automatizada de logs |
-| T-07 | Denial of service | Fuerza bruta o abuso de API | rate limit, límites de lote y timeouts | pruebas de límites |
+| T-07 | Denial of service | Abuso de API entre servidores | [Límites compartidos](limites-compartidos.md), proxies explícitos, límites de lote y tiempos de espera | Pruebas concurrentes, reinicio, base no disponible y cabeceras ambiguas |
 | T-08 | Elevation of privilege | Tutor accede a funciones no habilitadas | permisos por rol, módulo y familia | tests negativos |
 | T-09 | Supply chain | Dependencia vulnerable | lockfiles, escaneo CI y actualización controlada | pipeline de seguridad |
 | T-10 | Abuse | Uso contra un adulto sin consentimiento | onboarding visible, indicador persistente y prohibición documentada | revisión UX/legal |

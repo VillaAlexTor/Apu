@@ -20,6 +20,21 @@ func TestUsageOnlyInLocalTrial(t *testing.T) {
 	}
 }
 
+func TestTrustedProxies(t *testing.T) {
+	for _, input := range []string{"localhost", "0.0.0.0/0", "::/0", "192.0.2.5/24", "192.0.2.1/32,", "::ffff:192.0.2.10/128", "224.0.0.1/32"} {
+		if _, err := trustedProxies(input); err == nil {
+			t.Fatalf("accepted %q", input)
+		}
+	}
+	if proxies, err := trustedProxies(" "); err != nil || len(proxies) != 0 {
+		t.Fatal("direct connections must be the default")
+	}
+	proxies, err := trustedProxies("192.0.2.5/32, 2001:db8::/64")
+	if err != nil || len(proxies) != 2 {
+		t.Fatal("could not configure the two proxy networks")
+	}
+}
+
 func TestLocationEncryptionKey(t *testing.T) {
 	t.Setenv("APU_DATABASE_URL", "postgres://localhost/example")
 	t.Setenv("APU_ENV", "test")
@@ -43,7 +58,7 @@ func TestLocationEncryptionKey(t *testing.T) {
 }
 
 func TestLoadConfig(t *testing.T) {
-	t.Setenv("APU_DATABASE_URL", "postgres://apu:local@localhost:5433/apu")
+	t.Setenv("APU_DATABASE_URL", "postgres://apu@localhost:5433/apu?sslmode=verify-full")
 	t.Setenv("APU_SESSION_TTL", "24h")
 	t.Setenv("APU_COOKIE_SECURE", "true")
 
@@ -68,7 +83,7 @@ func TestLoadConfigRequiresDatabaseURL(t *testing.T) {
 
 func TestProductionRequiresMFAKey(t *testing.T) {
 	t.Setenv("APU_ENV", "production")
-	t.Setenv("APU_DATABASE_URL", "postgres://apu:local@localhost:5433/apu")
+	t.Setenv("APU_DATABASE_URL", "postgres://apu@localhost:5433/apu?sslmode=verify-full")
 	t.Setenv("APU_COOKIE_SECURE", "true")
 	t.Setenv("APU_ALLOWED_ORIGIN", "https://panel.apu.example")
 	t.Setenv("APU_SMTP_ADDRESS", "smtp.example:587")
@@ -81,7 +96,7 @@ func TestProductionRequiresMFAKey(t *testing.T) {
 
 func TestProductionRejectsExposedDevelopmentTokens(t *testing.T) {
 	t.Setenv("APU_ENV", "production")
-	t.Setenv("APU_DATABASE_URL", "postgres://apu:local@localhost:5433/apu")
+	t.Setenv("APU_DATABASE_URL", "postgres://apu@localhost:5433/apu?sslmode=verify-full")
 	t.Setenv("APU_COOKIE_SECURE", "true")
 	t.Setenv("APU_ALLOWED_ORIGIN", "https://panel.apu.example")
 	t.Setenv("APU_MFA_ENCRYPTION_KEY", "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE")
@@ -94,7 +109,7 @@ func TestProductionRejectsExposedDevelopmentTokens(t *testing.T) {
 }
 
 func TestBillingConfig(t *testing.T) {
-	t.Setenv("APU_DATABASE_URL", "postgres://apu:local@localhost:5433/apu")
+	t.Setenv("APU_DATABASE_URL", "postgres://apu@localhost:5433/apu?sslmode=verify-full")
 	t.Setenv("APU_ENV", "local")
 	t.Setenv("APU_BILLING_SIMULATOR", "true")
 	t.Setenv("APU_SUBSCRIPTION_GRACE", "48h")
@@ -120,7 +135,7 @@ func TestDeployedConfiguration(t *testing.T) {
 	for _, env := range []string{"staging", "production"} {
 		t.Run(env, func(t *testing.T) {
 			t.Setenv("APU_ENV", env)
-			t.Setenv("APU_DATABASE_URL", "postgres://test@localhost/apu")
+			t.Setenv("APU_DATABASE_URL", "postgres://test@localhost/apu?sslmode=verify-full")
 			t.Setenv("APU_ALLOWED_ORIGIN", "https://panel.apu.example")
 			t.Setenv("APU_COOKIE_SECURE", "true")
 			t.Setenv("APU_PASSWORD_RESET_BASE_URL", "https://panel.apu.example/")
@@ -133,9 +148,10 @@ func TestDeployedConfiguration(t *testing.T) {
 				t.Fatal(err)
 			}
 			for key, values := range map[string][]string{
+				"APU_DATABASE_URL":              {"postgres://test@localhost/apu?sslmode=disable", "postgres://test@localhost/apu?sslmode=prefer"},
 				"APU_ENV":                       {"prod", "TEST", "preproduction"},
 				"APU_ALLOWED_ORIGIN":            {"https://", "http://panel.example", "https://user@panel.example", "https://*.example", "https://panel.example/extra", "https://host:65536", "https://host?x=1"},
-				"APU_PASSWORD_RESET_BASE_URL":   {"ftp://other", "http://other", "https://a@b", "https://a/#fragment", "https://a?token=value"},
+				"APU_PASSWORD_RESET_BASE_URL":   {"ftp://other", "http://other", "https://a@b", "https://a/#fragment", "https://a?token=value", "https://other.example", "https://panel.apu.example:9443"},
 				"APU_SMTP_ADDRESS":              {"", "smtp.example", ":25", "localhost:0"},
 				"APU_SMTP_FROM":                 {"", "invalid"},
 				"APU_COOKIE_SECURE":             {"false"},

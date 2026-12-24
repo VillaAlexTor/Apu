@@ -24,16 +24,17 @@ independientes. Nunca se reutilizan secretos entre entornos.
 
 | Variable | Componente | Obligatoria | Descripción |
 |---|---|---:|---|
-| `APU_ENV` | API | sí | `local`, `test`, `ci`, `staging` o `production` |
+| `APU_ENV` | API, administración y mantenimiento | sí | `local`, `test`, `ci`, `staging` o `production` |
 | `APU_BILLING_SIMULATOR` | API | opcional | `true` solo en local o test, desactivado por defecto salvo Compose local |
 | `APU_SUBSCRIPTION_GRACE` | API | opcional | gracia tras un fallo de pago de 0 a 720 horas, por defecto `72h` |
 | `APU_HTTP_ADDR` | API | sí | dirección y puerto de escucha |
-| `APU_DATABASE_URL` | API | sí | conexión PostgreSQL |
+| `APU_DATABASE_URL` | API, administración y mantenimiento | sí | En staging y producción, cada destino TCP exige `sslmode=verify-full` y una autoridad de certificación de confianza |
 | `APU_ALLOWED_ORIGIN` | API | sí | origen exacto autorizado para el dashboard |
+| `APU_TRUSTED_PROXY_CIDRS` | API | no | lista de redes CIDR separadas por comas. Vacía por defecto. Solo se acepta una IP en `X-Forwarded-For` desde esos intermediarios. Ver [límites compartidos](limites-compartidos.md) |
 | `APU_COOKIE_SECURE` | API | sí | exige cookies HTTPS; obligatorio en producción |
 | `APU_SESSION_TTL` | API | sí | duración de la sesión humana (`12h` por defecto local) |
-| `APU_MFA_ENCRYPTION_KEY` | API | producción | clave base64 de 32 bytes para cifrar secretos TOTP |
-| `APU_PASSWORD_RESET_BASE_URL` | API | sí | origen absoluto del enlace de recuperación; HTTPS en producción |
+| `APU_MFA_ENCRYPTION_KEY` | API | staging y producción | clave de 32 bytes en base64 sin relleno, idéntica en todas las réplicas. Cifra secretos TOTP y se usa para derivar una clave exclusiva para los contadores |
+| `APU_PASSWORD_RESET_BASE_URL` | API | no | toma `APU_ALLOWED_ORIGIN` por defecto. En staging y producción debe coincidir con ese origen HTTPS. Se permite una barra final |
 | `APU_EXPOSE_DEVELOPMENT_TOKENS` | API | solo local | permite mostrar el token de recuperación para pruebas locales |
 | `APU_SMTP_ADDRESS` | API | producción | servidor y puerto SMTP con STARTTLS |
 | `APU_SMTP_USERNAME` | API | según proveedor | usuario SMTP |

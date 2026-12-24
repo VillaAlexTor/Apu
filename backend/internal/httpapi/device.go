@@ -65,8 +65,7 @@ func (server *Server) issueCode(w http.ResponseWriter, r *http.Request, actor fa
 	if r.ContentLength != 0 {
 		return errInvalidFamilyRequest
 	}
-	if !server.pairingLimiter.allow("issue:" + actor.UserID) {
-		writeError(w, 429, "rate_limited", "Espera unos minutos antes de generar otro código.")
+	if !server.pairingLimiter.admit(w, r, "issue:"+actor.UserID, "Espera unos minutos antes de generar otro código.") {
 		return nil
 	}
 	result, err := server.devices.Issue(r.Context(), actor, chi.URLParam(r, "familyID"))
@@ -124,8 +123,7 @@ func (server *Server) installation(action string) http.HandlerFunc {
 		limiter, bucket = server.deviceLimiter, action
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !limiter.allow(bucket + ":" + remoteIP(r.RemoteAddr)) {
-			writeError(w, 429, "rate_limited", "Demasiados intentos. Espera cinco minutos.")
+		if !limiter.admit(w, r, bucket+":"+clientIP(r), "Demasiados intentos. Espera cinco minutos.") {
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 4096)

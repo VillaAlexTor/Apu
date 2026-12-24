@@ -3,18 +3,21 @@ package httpapi
 import (
 	"testing"
 
+	"github.com/VillaAlexTor/Apu/backend/internal/database"
 	"github.com/jackc/pgx/v5/stdlib"
-	"github.com/pressly/goose/v3"
 )
 
-// Exercise a real upgrade and rollback in the disposable database. Open set up
-// Goose with the same embedded migrations that the application deploys.
+// Exercise a real upgrade and rollback with the deployed migration provider.
 func TestSubscriptionMigrationPostgres(t *testing.T) {
 	pool := familyTestDatabase(t)
 	ctx := t.Context()
 	db := stdlib.OpenDBFromPool(pool)
 	defer db.Close()
-	if err := goose.DownToContext(ctx, db, "migrations", 4); err != nil {
+	provider, err := database.MigrationProvider(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.DownTo(ctx, 4); err != nil {
 		t.Fatal(err)
 	}
 	exec := func(query string, args ...any) {
@@ -29,7 +32,7 @@ func TestSubscriptionMigrationPostgres(t *testing.T) {
 	exec(`INSERT INTO families(tenant_id,created_by,name)
           SELECT $1,$2,'Familia '||n FROM generate_series(1,21) n`, testTenantA, testUserID)
 	for i := range 2 {
-		if err := goose.UpToContext(ctx, db, "migrations", 5); err != nil {
+		if _, err := provider.UpTo(ctx, 5); err != nil {
 			t.Fatal(err)
 		}
 		var count, large, standard int
@@ -41,7 +44,7 @@ func TestSubscriptionMigrationPostgres(t *testing.T) {
 		if err != nil || count != 21 || large != 1 || standard != 1 {
 			t.Fatalf("upgrade %d: count=%d, large=%d, standard=%d, err=%v", i, count, large, standard, err)
 		}
-		if err := goose.DownToContext(ctx, db, "migrations", 4); err != nil {
+		if _, err := provider.DownTo(ctx, 4); err != nil {
 			t.Fatal(err)
 		}
 	}

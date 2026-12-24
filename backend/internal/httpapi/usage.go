@@ -19,8 +19,7 @@ func (s *Server) usageHistory(w http.ResponseWriter, r *http.Request, a family.A
 	if r.URL.RawQuery != "" || !uuidPattern.MatchString(id) {
 		return errInvalidFamilyRequest
 	}
-	if !s.deviceLimiter.allow("usage-read:" + a.UserID) {
-		writeError(w, 429, "rate_limited", "Espera unos minutos antes de consultar otro informe.")
+	if !s.deviceLimiter.admit(w, r, "usage-read:"+a.UserID, "Espera unos minutos antes de consultar otro informe.") {
 		return nil
 	}
 	page, err := s.config.Reports.History(r.Context(), a, strings.ToLower(chi.URLParam(r, "familyID")), id)
@@ -38,9 +37,7 @@ func (s *Server) phoneUsage(erase bool) http.HandlerFunc {
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		if !s.deviceLimiter.allow(prefix + remoteIP(r.RemoteAddr)) {
-			w.Header().Set("Retry-After", "300")
-			writeError(w, 429, "rate_limited", "Espera cinco minutos para volver a intentarlo.")
+		if !s.deviceLimiter.admit(w, r, prefix+clientIP(r), "Espera cinco minutos para volver a intentarlo.") {
 			return
 		}
 		id := strings.ToLower(chi.URLParam(r, "deviceID"))

@@ -91,7 +91,7 @@ func TestDevicePostgres(t *testing.T) {
 	}
 	link(true)
 	server, err := New(users, families, subscription.NewStore(pool, time.Hour, true), devices,
-		slog.New(slog.NewTextHandler(io.Discard, nil)), Config{AllowedOrigin: "http://localhost:3001"})
+		slog.New(slog.NewTextHandler(io.Discard, nil)), Config{Attempts: testAttempts(t, pool), AllowedOrigin: "http://localhost:3001"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,8 +290,8 @@ func TestDevicePostgres(t *testing.T) {
 	}
 	// Two phones can share a network. Exhausting the code and status
 	// budgets must never prevent a valid signed disconnection.
-	server.pairingLimiter = newLoginLimiter(1, time.Minute)
-	server.deviceLimiter = newLoginLimiter(1, time.Minute)
+	server.pairingLimiter = attemptLimiter{server.config.Attempts, "test-pairing", 1, time.Minute}
+	server.deviceLimiter = attemptLimiter{server.config.Attempts, "test-device", 1, time.Minute}
 	h = server.Handler(http.NotFound, http.NotFound)
 	endpoint = "/api/v1/devices/" + d.ID
 	request("", "POST", preview, map[string]string{"code": "invalid"}, 400)

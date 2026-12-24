@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/VillaAlexTor/Apu/backend/internal/database"
 	"github.com/VillaAlexTor/Apu/backend/internal/maintenance"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -25,9 +26,15 @@ func main() {
 		logger.Error("expected APU_DATABASE_URL, batch size 1..1000, interval 0 or 1m..24h, no positional arguments")
 		os.Exit(2)
 	}
+	cfg, err := database.ParseConfig(url, os.Getenv("APU_ENV"))
+	if err != nil {
+		logger.Error("invalid database configuration", "error", err)
+		os.Exit(2)
+	}
+	cfg.ConnConfig.RuntimeParams["application_name"] = "apu-maintenance"
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if !schedule(ctx, *interval, *apply, func(ctx context.Context) (bool, bool) { return run(ctx, logger, url, *size, *apply) }) {
+	if !schedule(ctx, *interval, *apply, func(ctx context.Context) (bool, bool) { return run(ctx, logger, cfg, *size, *apply) }) {
 		os.Exit(1)
 	}
 }
@@ -61,12 +68,12 @@ func schedule(ctx context.Context, interval time.Duration, apply bool, batch fun
 	return true
 }
 
-func run(parent context.Context, logger *slog.Logger, url string, size int, apply bool) (bool, bool) {
+func run(parent context.Context, logger *slog.Logger, cfg *pgxpool.Config, size int, apply bool) (bool, bool) {
 	start := time.Now()
 	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
 	defer cancel()
 	// Never migrate the database implicitly, including in preview mode.
-	pool, err := pgxpool.New(ctx, url)
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err == nil {
 		defer pool.Close()
 		counts, err := maintenance.Expire(ctx, pool, size, apply)

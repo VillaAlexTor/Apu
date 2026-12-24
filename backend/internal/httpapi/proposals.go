@@ -18,9 +18,7 @@ func (s *Server) panelProposal(w http.ResponseWriter, r *http.Request, a family.
 	if r.URL.RawQuery != "" || len(r.Header.Values("Content-Encoding")) != 0 {
 		return errInvalidFamilyRequest
 	}
-	if !s.deviceLimiter.allow("timing-panel:" + a.UserID) {
-		w.Header().Set("Retry-After", "300")
-		writeError(w, 429, "rate_limited", "Espera cinco minutos antes de volver a intentarlo.")
+	if !s.deviceLimiter.admit(w, r, "timing-panel:"+a.UserID, "Espera cinco minutos antes de volver a intentarlo.") {
 		return nil
 	}
 	var change *device.Proposal
@@ -69,9 +67,7 @@ func (s *Server) reviewProposal(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 403, "usage_unavailable", "Las propuestas no están disponibles.")
 		return
 	}
-	if !s.deviceLimiter.allow("timing-review:" + remoteIP(r.RemoteAddr)) {
-		w.Header().Set("Retry-After", "300")
-		writeError(w, 429, "rate_limited", "Espera cinco minutos antes de volver a intentarlo.")
+	if !s.deviceLimiter.admit(w, r, "timing-review:"+clientIP(r), "Espera cinco minutos antes de volver a intentarlo.") {
 		return
 	}
 	id := strings.ToLower(chi.URLParam(r, "deviceID"))

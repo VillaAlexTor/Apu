@@ -109,7 +109,10 @@ func (s *Server) watchDevice(w http.ResponseWriter, r *http.Request, actor famil
 		return family.ErrForbidden
 	}
 	item := &watch{topic: channel, user: actor.UserID, family: strings.ToLower(chi.URLParam(r, "familyID")), device: strings.ToLower(chi.URLParam(r, "deviceID")), changed: make(chan struct{}, 1)}
-	if !s.deviceLimiter.allow("watch:"+actor.UserID) || !s.live.subscribe(item) {
+	if !s.deviceLimiter.admit(w, r, "watch:"+actor.UserID, "Espera unos minutos antes de volver a conectar.") {
+		return nil
+	}
+	if !s.live.subscribe(item) {
 		writeError(w, 429, "rate_limited", "Hay demasiadas conexiones. Cierra otras pestañas y vuelve a intentarlo.")
 		return nil
 	}

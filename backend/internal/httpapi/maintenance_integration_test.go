@@ -24,6 +24,7 @@ func TestMaintenancePostgres(t *testing.T) {
 		expiry := time.Now().Add(-age)
 		created := expiry.Add(-time.Hour)
 		token := testDigest(string(rune('a' + n)))
+		exec(`INSERT INTO attempt_windows(bucket,attempts,expires_at) VALUES ($1,1,$2)`, token, expiry.Add(time.Hour))
 		exec(`INSERT INTO sessions(user_id,token_hash,csrf_hash,created_at,expires_at)
    VALUES ($1,$2,$2,$3,$4)`, testUserID, token, created, expiry)
 		exec(`INSERT INTO password_reset_tokens(user_id,token_hash,created_at,expires_at)
@@ -49,7 +50,7 @@ func TestMaintenancePostgres(t *testing.T) {
 	counts := func(apply bool, limit int, want int64) {
 		t.Helper()
 		result, err := maintenance.Expire(ctx, pool, limit, apply)
-		if err != nil || len(result) != 9 || result["limit_proposals"] != 0 || result["location_samples"] != 0 || result["location_batches"] != 0 || result["usage_reports"] != 0 {
+		if err != nil || len(result) != 10 || result["limit_proposals"] != 0 || result["location_samples"] != 0 || result["location_batches"] != 0 || result["usage_reports"] != 0 {
 			t.Fatalf("unexpected batch: %v, %v", result, err)
 		}
 		for name, n := range result {

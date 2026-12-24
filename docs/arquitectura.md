@@ -54,7 +54,7 @@ API (Go)
              │
              ▼
 PostgreSQL ── migraciones versionadas
-Redis (opcional, fase posterior: rate limit y tareas)
+Redis (opcional en una fase posterior para eventos y caché)
 
 Panel (Next.js/React)
   ├─ rutas protegidas

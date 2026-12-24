@@ -84,7 +84,7 @@ func TestSubscriptionPostgres(t *testing.T) {
 		}
 	}
 
-	server, err := New(users, families, plans, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), Config{AllowedOrigin: "http://localhost:3001"})
+	server, err := New(users, families, plans, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), Config{Attempts: testAttempts(t, pool), AllowedOrigin: "http://localhost:3001"})
 	if err != nil {
 		t.Fatal(err)
 	}

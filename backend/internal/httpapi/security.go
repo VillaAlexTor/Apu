@@ -46,7 +46,11 @@ func (server *Server) reauthenticate(r *http.Request, current string) error {
 		return errReauthMissing
 	}
 	key := "reauth:" + user.ID
-	if !server.limiter.allow(key) {
+	allowed, err := server.limiter.allow(r.Context(), key)
+	if err != nil {
+		return err
+	}
+	if !allowed {
 		return errReauthLimited
 	}
 	valid, err := server.verifyPassword(current, user.PasswordHash)
@@ -56,12 +60,13 @@ func (server *Server) reauthenticate(r *http.Request, current string) error {
 	if !valid {
 		return errReauthFailed
 	}
-	server.limiter.reset(key)
-	return nil
+	return server.limiter.reset(r.Context(), key)
 }
 
 func writeReauthError(w http.ResponseWriter, err error) bool {
 	switch {
+	case errors.Is(err, errAttemptsUnavailable):
+		writeAttemptsUnavailable(w)
 	case errors.Is(err, errReauthMissing):
 		writeError(w, 400, "invalid_request", "Confirma la acción con tu contraseña actual.")
 	case errors.Is(err, errReauthFailed):
@@ -132,8 +137,15 @@ func (server *Server) createSessionResponse(
 	}
 	session.Memberships = memberships
 	session.MFAVerified = mfaVerified
-	server.limiter.reset(remoteIP(request.RemoteAddr))
-	server.limiter.reset(accountKey(user.Email))
+	// The session has already committed. A failed reset can only retain the
+	// previous attempt budget; don't strand a session or a consumed MFA code.
+	buckets := []string{clientIP(request), accountKey(user.Email)}
+	if mfaVerified {
+		buckets = append(buckets, "mfa:"+user.ID)
+	}
+	if err := server.limiter.reset(request.Context(), buckets...); err != nil {
+		server.logger.Warn("attempt reset unavailable", "request_id", request.Header.Get(requestIDHeader))
+	}
 	server.setAuthCookies(writer, sessionToken, csrfToken, expiresAt)
 	body := map[string]any{
 		"user":      session.PublicUser(),
@@ -155,7 +167,7 @@ func (server *Server) startMFAEnrollment(writer http.ResponseWriter, request *ht
 	var input struct {
 		Challenge string `json:"challenge"`
 	}
-	if err := decodeJSON(writer, request, &input); err != nil || len(input.Challenge) < 32 {
+	if err := decodeJSON(writer, request, &input); err != nil || !identity.ValidSecret(input.Challenge) {
 		server.invalidMFAChallenge(writer)
 		return
 	}
@@ -199,13 +211,16 @@ func (server *Server) confirmMFAEnrollment(writer http.ResponseWriter, request *
 		Challenge string `json:"challenge"`
 		Code      string `json:"code"`
 	}
-	if err := decodeJSON(writer, request, &input); err != nil {
+	if err := decodeJSON(writer, request, &input); err != nil || !identity.ValidSecret(input.Challenge) {
 		server.invalidMFAChallenge(writer)
 		return
 	}
 	challenge, err := server.security.AuthChallengeByToken(request.Context(), input.Challenge, "mfa_enroll")
 	if err != nil || len(challenge.PendingSecretEncrypted) == 0 || challenge.User.MFAEnabled {
 		server.invalidMFAChallenge(writer)
+		return
+	}
+	if !server.limiter.admit(writer, request, "mfa:"+challenge.User.ID, tooManyAttempts) {
 		return
 	}
 	secret, err := server.mfaEncryptor.Decrypt(challenge.PendingSecretEncrypted)
@@ -242,13 +257,16 @@ func (server *Server) verifyMFA(writer http.ResponseWriter, request *http.Reques
 		Challenge string `json:"challenge"`
 		Code      string `json:"code"`
 	}
-	if err := decodeJSON(writer, request, &input); err != nil {
+	if err := decodeJSON(writer, request, &input); err != nil || !identity.ValidSecret(input.Challenge) {
 		server.invalidMFAChallenge(writer)
 		return
 	}
 	challenge, err := server.security.AuthChallengeByToken(request.Context(), input.Challenge, "mfa_verify")
 	if err != nil || !challenge.User.MFAEnabled || len(challenge.MFASecretEncrypted) == 0 {
 		server.invalidMFAChallenge(writer)
+		return
+	}
+	if !server.limiter.admit(writer, request, "mfa:"+challenge.User.ID, tooManyAttempts) {
 		return
 	}
 	secret, err := server.mfaEncryptor.Decrypt(challenge.MFASecretEncrypted)
@@ -289,10 +307,19 @@ func (server *Server) requestPasswordReset(writer http.ResponseWriter, request *
 		return
 	}
 	response := map[string]any{"status": "accepted"}
-	clientKey := remoteIP(request.RemoteAddr)
+	clientKey := clientIP(request)
 	email := strings.ToLower(strings.TrimSpace(input.Email))
-	if !server.resetLimiter.allow(clientKey) || server.security == nil ||
-		email == "" || len(email) > 320 || !server.resetLimiter.allow(accountKey(email)) {
+	allowed, err := server.resetLimiter.allow(request.Context(), clientKey)
+	if allowed && email != "" && len(email) <= 320 {
+		allowed, err = server.resetLimiter.allow(request.Context(), accountKey(email))
+	} else {
+		allowed = false
+	}
+	if err != nil {
+		writeAttemptsUnavailable(writer)
+		return
+	}
+	if !allowed || server.security == nil {
 		writeJSON(writer, http.StatusAccepted, response)
 		return
 	}

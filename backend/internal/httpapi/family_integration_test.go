@@ -48,7 +48,11 @@ func familyTestDatabase(t *testing.T) *pgxpool.Pool {
 		}
 	})
 	base.Path = "/" + name
-	pool, err := database.Open(t.Context(), base.String())
+	cfg, err := database.ParseConfig(base.String(), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool, err := database.Open(t.Context(), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/mail"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/signal"
@@ -17,12 +18,14 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/VillaAlexTor/Apu/backend/internal/attempts"
 	"github.com/VillaAlexTor/Apu/backend/internal/database"
 	"github.com/VillaAlexTor/Apu/backend/internal/device"
 	"github.com/VillaAlexTor/Apu/backend/internal/family"
 	"github.com/VillaAlexTor/Apu/backend/internal/httpapi"
 	"github.com/VillaAlexTor/Apu/backend/internal/identity"
 	"github.com/VillaAlexTor/Apu/backend/internal/mailer"
+	"github.com/VillaAlexTor/Apu/backend/internal/maintenance"
 	"github.com/VillaAlexTor/Apu/backend/internal/mfa"
 	"github.com/VillaAlexTor/Apu/backend/internal/subscription"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -33,19 +36,20 @@ const version = httpapi.Version
 const localMFAEncryptionKey = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 
 type config struct {
-	environment   string
-	httpAddress   string
-	databaseURL   string
-	allowedOrigin string
-	cookieSecure  bool
-	sessionTTL    time.Duration
-	mfaKey        []byte
-	locationKey   []byte
-	resetBaseURL  string
-	resetMailer   httpapi.ResetMailer
-	exposeTokens  bool
-	grace         time.Duration
-	simulation    bool
+	trustedProxies []netip.Prefix
+	environment    string
+	httpAddress    string
+	databaseConfig *pgxpool.Config
+	allowedOrigin  string
+	cookieSecure   bool
+	sessionTTL     time.Duration
+	mfaKey         []byte
+	locationKey    []byte
+	resetBaseURL   string
+	resetMailer    httpapi.ResetMailer
+	exposeTokens   bool
+	grace          time.Duration
+	simulation     bool
 }
 
 func main() {
@@ -65,11 +69,15 @@ func run(logger *slog.Logger) error {
 	rootContext, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	pool, err := database.Open(rootContext, cfg.databaseURL)
+	pool, err := database.Open(rootContext, cfg.databaseConfig)
 	if err != nil {
 		return errors.New("could not connect to PostgreSQL or migrate the database")
 	}
 	defer pool.Close()
+	counters, err := attempts.New(pool, cfg.mfaKey)
+	if err != nil {
+		return errors.New("cannot initialize shared attempt limits")
+	}
 
 	devices := device.NewStore(pool)
 	var locations *device.Locations
@@ -87,6 +95,8 @@ func run(logger *slog.Logger) error {
 		}
 	}
 	api, err := httpapi.New(identity.NewStore(pool), family.NewStore(pool), subscription.NewStore(pool, cfg.grace, cfg.simulation), devices, logger, httpapi.Config{
+		Attempts:                counters,
+		TrustedProxies:          cfg.trustedProxies,
 		Reports:                 reports,
 		Locations:               locations,
 		AllowedOrigin:           cfg.allowedOrigin,
@@ -103,7 +113,7 @@ func run(logger *slog.Logger) error {
 
 	server := &http.Server{
 		Addr:              cfg.httpAddress,
-		Handler:           api.Handler(healthHandler(), readinessHandler(pool)),
+		Handler:           api.Handler(healthHandler(), readinessHandler(counters)),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      15 * time.Second,
@@ -116,20 +126,31 @@ func run(logger *slog.Logger) error {
 		serverErrors <- server.ListenAndServe()
 	}()
 
-	select {
-	case <-rootContext.Done():
-		shutdownContext, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := server.Shutdown(shutdownContext); err != nil {
-			return fmt.Errorf("graceful shutdown: %w", err)
-		}
-		logger.Info("apu api stopped gracefully")
-		return nil
-	case err := <-serverErrors:
-		if errors.Is(err, http.ErrServerClosed) {
+	cleanup := time.NewTicker(time.Minute)
+	defer cleanup.Stop()
+	for {
+		select {
+		case <-cleanup.C:
+			ctx, cancel := context.WithTimeout(rootContext, 2*time.Second)
+			_, err := maintenance.ExpireAttempts(ctx, pool)
+			cancel()
+			if err != nil && rootContext.Err() == nil {
+				logger.Warn("could not expire attempt counters")
+			}
+		case <-rootContext.Done():
+			shutdownContext, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if err := server.Shutdown(shutdownContext); err != nil {
+				return fmt.Errorf("graceful shutdown: %w", err)
+			}
+			logger.Info("apu api stopped gracefully")
 			return nil
+		case err := <-serverErrors:
+			if errors.Is(err, http.ErrServerClosed) {
+				return nil
+			}
+			return fmt.Errorf("serve http: %w", err)
 		}
-		return fmt.Errorf("serve http: %w", err)
 	}
 }
 
@@ -146,10 +167,19 @@ func loadConfig() (config, error) {
 		return config{}, errors.New("APU_ENV must be local, test, ci, staging or production")
 	}
 	deployed := environment == "production" || environment == "staging"
+	proxies, err := trustedProxies(os.Getenv("APU_TRUSTED_PROXY_CIDRS"))
+	if err != nil {
+		return config{}, err
+	}
 	databaseURL := strings.TrimSpace(os.Getenv("APU_DATABASE_URL"))
 	if databaseURL == "" {
 		return config{}, errors.New("APU_DATABASE_URL is required")
 	}
+	dbConfig, err := database.ParseConfig(databaseURL, environment)
+	if err != nil {
+		return config{}, err
+	}
+	dbConfig.ConnConfig.RuntimeParams["application_name"] = "apu-api"
 	sessionTTL, err := time.ParseDuration(envOrDefault("APU_SESSION_TTL", "12h"))
 	if err != nil || sessionTTL < 15*time.Minute || sessionTTL > 7*24*time.Hour {
 		return config{}, errors.New("APU_SESSION_TTL must be between 15m and 168h")
@@ -189,8 +219,8 @@ func loadConfig() (config, error) {
 	if err != nil || (simulation && environment != "local" && environment != "test") {
 		return config{}, errors.New("APU_BILLING_SIMULATOR is only available in local or test")
 	}
-	resetBaseURL := envOrDefault("APU_PASSWORD_RESET_BASE_URL", allowedOrigin)
-	if !validOrigin(strings.TrimSuffix(resetBaseURL, "/"), deployed) {
+	resetBaseURL := strings.TrimSuffix(envOrDefault("APU_PASSWORD_RESET_BASE_URL", allowedOrigin), "/")
+	if !validOrigin(resetBaseURL, deployed) || (deployed && resetBaseURL != allowedOrigin) {
 		return config{}, errors.New("APU_PASSWORD_RESET_BASE_URL must be the dashboard origin, using HTTPS in staging and production")
 	}
 	smtpAddress := strings.TrimSpace(os.Getenv("APU_SMTP_ADDRESS"))
@@ -216,20 +246,37 @@ func loadConfig() (config, error) {
 	}
 
 	return config{
-		environment:   environment,
-		httpAddress:   envOrDefault("APU_HTTP_ADDR", ":8080"),
-		databaseURL:   databaseURL,
-		allowedOrigin: allowedOrigin,
-		cookieSecure:  cookieSecure,
-		sessionTTL:    sessionTTL,
-		mfaKey:        mfaKey,
-		locationKey:   locationKey,
-		resetBaseURL:  resetBaseURL,
-		resetMailer:   resetMailer,
-		exposeTokens:  exposeTokens,
-		grace:         grace,
-		simulation:    simulation,
+		trustedProxies: proxies,
+		environment:    environment,
+		httpAddress:    envOrDefault("APU_HTTP_ADDR", ":8080"),
+		databaseConfig: dbConfig,
+		allowedOrigin:  allowedOrigin,
+		cookieSecure:   cookieSecure,
+		sessionTTL:     sessionTTL,
+		mfaKey:         mfaKey,
+		locationKey:    locationKey,
+		resetBaseURL:   resetBaseURL,
+		resetMailer:    resetMailer,
+		exposeTokens:   exposeTokens,
+		grace:          grace,
+		simulation:     simulation,
 	}, nil
+}
+
+func trustedProxies(value string) ([]netip.Prefix, error) {
+	if strings.TrimSpace(value) == "" {
+		return nil, nil
+	}
+	var proxies []netip.Prefix
+	for _, entry := range strings.Split(value, ",") {
+		prefix, err := netip.ParsePrefix(strings.TrimSpace(entry))
+		if err != nil || prefix.Bits() == 0 || prefix.Masked() != prefix || prefix.Addr().Is4In6() ||
+			prefix.Addr().IsUnspecified() || prefix.Addr().IsMulticast() {
+			return nil, errors.New("APU_TRUSTED_PROXY_CIDRS requires explicit canonical IPv4 or IPv6 networks")
+		}
+		proxies = append(proxies, prefix)
+	}
+	return proxies, nil
 }
 
 func validPort(value string) bool {
@@ -252,11 +299,11 @@ func healthHandler() http.HandlerFunc {
 	}
 }
 
-func readinessHandler(pool *pgxpool.Pool) http.HandlerFunc {
+func readinessHandler(counters *attempts.Store) http.HandlerFunc {
 	return func(writer http.ResponseWriter, request *http.Request) {
 		ctx, cancel := context.WithTimeout(request.Context(), 2*time.Second)
 		defer cancel()
-		if err := pool.Ping(ctx); err != nil {
+		if err := counters.Ready(ctx); err != nil {
 			writeStatus(writer, http.StatusServiceUnavailable, "database_unavailable")
 			return
 		}

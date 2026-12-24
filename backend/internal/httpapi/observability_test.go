@@ -15,7 +15,7 @@ func TestRequestCorrelationAndRedaction(t *testing.T) {
 	var logs bytes.Buffer
 	const sensitive = "private-test-value"
 	const supplied = "req_ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-	server, err := New(&stubIdentityStore{}, nil, nil, nil, slog.New(slog.NewJSONHandler(&logs, nil)), Config{AllowedOrigin: "http://localhost:3001"})
+	server, err := New(&stubIdentityStore{}, nil, nil, nil, slog.New(slog.NewJSONHandler(&logs, nil)), Config{Attempts: &memoryAttempts{}, AllowedOrigin: "http://localhost:3001"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,8 +48,8 @@ func TestRequestCorrelationAndRedaction(t *testing.T) {
 			t.Fatalf("%s: status %d request id %q", tc.path, w.Code, id)
 		}
 		seen[id] = true
-		if w.Header().Get("Access-Control-Expose-Headers") != requestIDHeader {
-			t.Fatal("inaccessible request id")
+		if w.Header().Get("Access-Control-Expose-Headers") != requestIDHeader+", Retry-After" {
+			t.Fatal("inaccessible request id or retry interval")
 		}
 		if strings.Contains(logs.String()+w.Body.String(), sensitive) {
 			t.Fatal("sensitive data in logs or response")

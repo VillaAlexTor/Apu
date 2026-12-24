@@ -62,7 +62,9 @@ describe la antigüedad del punto. No acredita que el teléfono siga conectado.
 
 El WebSocket exige la misma sesión, el origen exacto del panel y una solicitud
 o autorización vigente. Revalida los permisos antes de notificar y cada 25
-segundos. Admite seis conexiones por usuario y un máximo de 2048 por proceso.
+segundos. Ubicación y tiempo de uso comparten un máximo de 120 intentos
+de apertura por usuario en cinco minutos entre todos los servidores.
+Cada proceso admite seis conexiones activas por usuario y 2048 en total.
 El aviso nunca contiene coordenadas. El panel vuelve a leer por HTTP y, si se
 pierde la conexión, recurre a consultas periódicas. Para más de una instancia
 hará falta distribuir las notificaciones entre los procesos.

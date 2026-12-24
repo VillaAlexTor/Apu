@@ -267,6 +267,30 @@ La definición del flujo no acredita por sí misma una ejecución remota.
 Las pruebas locales de restauración usan una base separada y no demuestran
 la existencia de copias externas ni un tiempo de recuperación en producción.
 
+## Límites de intentos compartidos
+
+El 24 de diciembre de 2026 se probó la API 0.13.0 con datos sintéticos y la
+migración `00015` en PostgreSQL 17 y 18. En la versión 18 se ejecutaron
+también las pruebas de Go con detección de carreras.
+
+- Tres arranques concurrentes aplicaron una sola vez la migración.
+  De 48 operaciones concurrentes sobre un mismo contador desde dos grupos
+  de conexiones, se admitieron exactamente ocho. Un intento rechazado
+  mantuvo el vencimiento original.
+- En dos procesos locales de la API se alternaron 12 solicitudes vacías
+  de vista previa de emparejamiento. Los dos devolvieron `429` al agotar
+  el límite. Reiniciar uno conservó el contador y otra IP pudo continuar.
+- Las pruebas cubrieron la renovación del reto MFA, recuperación con
+  respuesta uniforme, indisponibilidad del almacén, conexión de solo lectura,
+  limpieza de 1.001 filas vencidas y conservación de las filas activas.
+- Con PostgreSQL 18 y un certificado temporal se comprobaron la migración,
+  `/readyz` y la vista previa de mantenimiento por TLS. Se rechazó una
+  conexión cuyo nombre de destino no figuraba en el certificado.
+
+El laboratorio usó contenedores locales. Queda pendiente validar la red,
+los certificados y los proxies del despliegue real. Consulta la
+[guía operativa](limites-compartidos.md).
+
 ## Pendiente antes de aceptar el MVP
 
 Quedan las pruebas en staging y en hardware físico con permisos denegados,

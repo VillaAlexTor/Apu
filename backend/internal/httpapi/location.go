@@ -97,8 +97,7 @@ func (s *Server) manageLocation(w http.ResponseWriter, r *http.Request, a family
 	if s.config.Locations == nil {
 		return family.ErrNotFound
 	}
-	if !s.pairingLimiter.allow("location:" + a.UserID) {
-		writeError(w, 429, "rate_limited", "Espera unos minutos antes de solicitar otra ubicación.")
+	if !s.pairingLimiter.admit(w, r, "location:"+a.UserID, "Espera unos minutos antes de solicitar otra ubicación.") {
 		return nil
 	}
 	cid, err := s.config.Locations.Request(r.Context(), a, familyID, id)
@@ -149,8 +148,7 @@ func (s *Server) locationHistory(w http.ResponseWriter, r *http.Request, a famil
 	if err != nil {
 		return err
 	}
-	if !s.deviceLimiter.allow("history:" + a.UserID) {
-		writeError(w, 429, "rate_limited", "Espera unos minutos antes de volver a consultar el historial.")
+	if !s.deviceLimiter.admit(w, r, "history:"+a.UserID, "Espera unos minutos antes de volver a consultar el historial.") {
 		return nil
 	}
 	page, err := s.config.Locations.HistoryOnDay(r.Context(), a, strings.ToLower(chi.URLParam(r, "familyID")), strings.ToLower(chi.URLParam(r, "deviceID")), before, limit, day)
@@ -210,9 +208,7 @@ func (s *Server) phoneLocation(action string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		id := strings.ToLower(chi.URLParam(r, "deviceID"))
-		if !s.deviceLimiter.allow("phone-" + action + ":" + remoteIP(r.RemoteAddr)) {
-			w.Header().Set("Retry-After", "300")
-			writeError(w, 429, "rate_limited", "Espera cinco minutos para volver a intentarlo.")
+		if !s.deviceLimiter.admit(w, r, "phone-"+action+":"+clientIP(r), "Espera cinco minutos para volver a intentarlo.") {
 			return
 		}
 		var err error

@@ -57,7 +57,7 @@ func TestUsagePostgres(t *testing.T) {
 	var logs bytes.Buffer
 	handler := func(repo *device.Reports) http.Handler {
 		s, err := New(identity.NewStore(pool), family.NewStore(pool), subscription.NewStore(pool, time.Hour, false), store,
-			slog.New(slog.NewJSONHandler(&logs, nil)), Config{Reports: repo, AllowedOrigin: "http://localhost:3001"})
+			slog.New(slog.NewJSONHandler(&logs, nil)), Config{Attempts: testAttempts(t, pool), Reports: repo, AllowedOrigin: "http://localhost:3001"})
 		must(err)
 		return s.Handler(http.NotFound, http.NotFound)
 	}

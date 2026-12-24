@@ -171,16 +171,16 @@ requiere una ADR y revisión del modelo de amenazas.
 
 ## 7. Trabajos, caché y escalado
 
-Redis no forma parte del MVP. Inicialmente:
+El MVP utiliza PostgreSQL para coordinar el trabajo entre procesos.
 
-- las sesiones se almacenan en PostgreSQL;
-- los trabajos usan una tabla con bloqueos transaccionales y
-  `FOR UPDATE SKIP LOCKED`;
-- el rate limiting de una sola instancia permanece en memoria;
-- WebSocket opera desde una sola instancia del API.
+- Las sesiones se almacenan en PostgreSQL.
+- Los trabajos usan una tabla con bloqueos transaccionales y
+  `FOR UPDATE SKIP LOCKED`.
+- PostgreSQL coordina los [límites de intentos](limites-compartidos.md)
+  mediante un contador por operación y sujeto.
+- Los avisos por WebSocket se distribuyen dentro de cada proceso de la API.
 
-Redis se evalúa cuando existan varias instancias y sea necesario compartir
-rate limits, eventos, presencia o caché. No se introduce anticipadamente.
+Se evaluará Redis si hace falta distribuir eventos, presencia o caché.
 
 ## 8. Android
 

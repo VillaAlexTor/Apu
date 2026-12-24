@@ -100,10 +100,13 @@ fuerzan cambios periódicos sin evidencia de compromiso.
 - La confirmación de la contraseña actual comparte un límite de ocho
   intentos por usuario cada 15 minutos entre las operaciones protegidas.
   Una verificación correcta reinicia ese contador.
-- Los límites se mantienen en memoria por proceso. Antes de escalar a
-  varias réplicas hay que aplicar límites compartidos y configurar en el
-  perímetro el tratamiento de la IP del cliente. La API usa la dirección
-  de la conexión y descarta las cabeceras de IP enviadas por clientes.
+- El alta y la verificación del segundo factor comparten 120 solicitudes
+  por IP en cinco minutos. Confirmar el alta o verificar un código consume
+  además uno de ocho intentos por usuario en 15 minutos, incluso si se
+  obtiene otro reto. Se conserva el tope de fallos del propio reto.
+- PostgreSQL mantiene los [límites compartidos](limites-compartidos.md)
+  entre procesos y reinicios. Si no se puede verificar el contador se
+  responde `503 limits_unavailable`. Por defecto se usa la IP de la conexión.
 - Cada proceso admite cuatro cálculos de contraseña simultáneos. El
   cuerpo de las solicitudes de autenticación se limita a 32 KiB. Si se
   agota la capacidad de cálculo, `503 auth_busy` indica una espera breve.

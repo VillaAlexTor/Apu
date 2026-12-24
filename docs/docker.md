@@ -160,7 +160,7 @@ Servicios disponibles:
 | Dashboard | <http://localhost:3001> | Login web de APU |
 | API | <http://localhost:8081/api/v1> | API Go de identidad y sesiones |
 | Salud API | <http://localhost:8081/healthz> | Proceso disponible |
-| Readiness API | <http://localhost:8081/readyz> | PostgreSQL alcanzable desde la API |
+| Readiness API | <http://localhost:8081/readyz> | PostgreSQL disponible para escritura con permisos sobre `attempt_windows` |
 | PostgreSQL | `localhost:5433` | Base local de desarrollo |
 
 Para ejecutarlo en segundo plano:
@@ -286,6 +286,12 @@ todavía no se haya ejecutado.
 Con `00014`, `limit_proposals` cuenta propuestas eliminadas tras 24 horas.
 Su eliminación es independiente de los siete días de informes y de las
 reglas que se hayan guardado en el teléfono.
+
+Desde `00015` el mantenimiento también cuenta los registros vencidos de
+`attempt_windows`. Cada minuto la API limpia por su cuenta hasta 1.000
+contadores vencidos por instancia, incluso sin el perfil de mantenimiento.
+Esta tarea automática solo actúa sobre esa tabla. Para desplegar en varios
+servidores, sigue la [guía de límites compartidos](limites-compartidos.md).
 
 La salida JSON `maintenance.batch` indica si se aplicó el lote, su duración,
 el límite y los recuentos por categoría. El código de salida es 0 en caso

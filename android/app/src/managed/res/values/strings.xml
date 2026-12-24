@@ -1,0 +1,4 @@
+<resources>
+    <string name="lab_name">APU Familia · Laboratorio</string>
+    <string name="lab_admin_description">Suspende las aplicaciones elegidas al agotar sus minutos o durante un descanso. Puedes detener la sesión desde APU o su notificación.</string>
+</resources>

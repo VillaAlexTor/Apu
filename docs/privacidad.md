@@ -32,10 +32,18 @@ El [ensayo local de tiempo de uso](api/tiempo-de-uso.md) usa autorización por
 informe y un permiso independiente en Android. Una vista previa se calcula
 al solicitarla. Los [límites por aplicación](api/limites-horarios.md) con
 minutos activos también consultan eventos al abrir la lista de reglas o al
-activar los avisos locales. La notificación permite detenerlos. Los descansos
+activar los avisos o el bloqueo local. La notificación permite detener la sesión. Los descansos
 sin presupuesto funcionan sin ese permiso. El panel no puede iniciar la
 lectura ni conocer las aplicaciones elegidas para los límites. Revocar el
 permiso del sistema conserva los informes que ya se compartieron.
+
+En el [emulador administrado](android-bloqueo-administrado.md), la selección
+se confirma para cada sesión y se mantiene en memoria. Para poder deshacer
+una suspensión tras una interrupción, la app mantiene en almacenamiento
+privado local el paquete y su fecha de instalación hasta confirmar la
+liberación. Este archivo se excluye de las copias y de los informes. Si
+queda una liberación pendiente al desvincular, el registro local permanece
+disponible para reintentarla incluso sin vínculo.
 
 - El onboarding explica qué se recoge, para qué, durante cuánto tiempo y quién
   puede verlo.

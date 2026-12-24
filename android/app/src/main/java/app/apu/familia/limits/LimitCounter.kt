@@ -2,7 +2,7 @@ package app.apu.familia.limits
 
 import app.apu.familia.usage.Signal
 
-// For local reminders only. Retain running totals for selected packages, not
+// For local limits only. Retain running totals for selected packages, not
 // activity names, labels, event lists or usage of unrelated applications.
 internal class LimitCounter(val midnight: Long, val targets: Set<String>) {
     var cursor = midnight - 24 * 60 * 60_000L

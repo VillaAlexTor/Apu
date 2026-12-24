@@ -170,6 +170,7 @@ internal fun UsageScreen(link: Link, access: UsageAccess, refreshing: Boolean, r
             ) {
                 TextButton(onClick = back, enabled = !sending, contentPadding = PaddingValues(0.dp)) { Text("Volver al vínculo") }
                 Text("Tiempo de uso", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge)
+                ReleaseControls()
                 if (message.isNotBlank()) {
                     Text(message, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.primary)
                 }

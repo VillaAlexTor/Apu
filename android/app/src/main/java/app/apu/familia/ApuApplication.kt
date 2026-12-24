@@ -22,6 +22,8 @@ import app.apu.familia.data.wire.UsageApi
 import app.apu.familia.usage.UsageProtocol
 import app.apu.familia.usage.DailyGoals
 import app.apu.familia.limits.LimitStore
+import app.apu.familia.limits.BlockingController
+import app.apu.familia.limits.platformPolicy
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
@@ -32,9 +34,12 @@ class ApuApplication : Application() {
     @Inject lateinit var usage: UsageProtocol
     @Inject lateinit var dailyGoals: DailyGoals
     @Inject lateinit var limits: LimitStore
+    internal val blocking by lazy { BlockingController(platformPolicy(this)) }
 
     override fun onCreate() {
         super.onCreate()
+        // A process restart can only release stale suspensions, never resume them.
+        blocking.release()
         sharing.recover()
     }
 }

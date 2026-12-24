@@ -35,6 +35,8 @@
 | T-08 | Elevation of privilege | Tutor accede a funciones no habilitadas | permisos por rol, módulo y familia | tests negativos |
 | T-09 | Supply chain | Dependencia vulnerable | lockfiles, escaneo CI y actualización controlada | pipeline de seguridad |
 | T-10 | Abuse | Uso contra un adulto sin consentimiento | onboarding visible, indicador persistente y prohibición documentada | revisión UX/legal |
+| T-11 | Denial of service | Suspensión de una aplicación esencial o de una instalación nueva | lista local explícita, exclusiones del sistema y del perfil, comprobación de la instalación y botón de salida | pruebas de elegibilidad y sustitución en Android |
+| T-12 | Denial of service | Una suspensión sobrevive al proceso de APU | registro privado previo, alarma de recuperación y liberación al abrir la app | [pruebas del laboratorio administrado](android-bloqueo-administrado.md) |
 
 ## Requisitos mínimos antes de datos reales
 

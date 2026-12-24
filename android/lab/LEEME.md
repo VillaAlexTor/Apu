@@ -79,6 +79,10 @@ permisos. Registra los permisos que pruebes, sin copiar la salida de ADB.
    Pausa, reanuda y retira el permiso de uso durante
    una sesión. Confirma que la sesión termina. Elimina las reglas de prueba.
 
+El kit para teléfonos físicos contiene la variante de avisos. Las pruebas de
+suspensión de aplicaciones usan un emulador administrado desechable y una
+compilación distinta. Mantén el teléfono fuera de esas pruebas.
+
 ## Registro y cierre
 
 Completa `registro.csv` con resultados agregados. Marca cada caso como

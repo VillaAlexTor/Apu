@@ -50,7 +50,7 @@ class PhoneInstallation @Inject constructor(@ApplicationContext context: Context
 
     override fun clear() {
         file.delete()
-        if (app?.limits?.monitoring?.value == true) app.stopLimits()
+        if (app != null && (app.limits.monitoring.value || app.blocking.installed)) app.stopLimits()
         val directory = checkNotNull(file.baseFile.parentFile)
         try {
             LimitStore.clear(directory)

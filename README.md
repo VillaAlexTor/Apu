@@ -74,6 +74,7 @@ o posterior y la versión de depuración.
 - [x] Lectura opcional de batería y conexión al preparar el informe de hoy
 - [x] Meta diaria voluntaria guardada solo en el teléfono
 - [x] [Límites por aplicación y descansos por día de la semana](docs/api/limites-horarios.md) con avisos locales
+- [x] [Suspensión local por minutos y descansos](docs/android-bloqueo-administrado.md) en Android administrado de laboratorio, con selección explícita y liberación desde la notificación
 - [x] Propuestas desde `/admin` y `/familia` mediante código o envío temporal para revisión en Android
 - [x] [Diagnóstico USB y paquete de laboratorio](docs/pruebas-ubicacion-android.md)
 - [ ] Verificar consumo y permisos en hardware y revisar la distribución
@@ -452,22 +453,24 @@ No hay distribución pública ni firma de producción configurada.
 
 El emparejamiento manual solo requiere conectividad. Android solicita los
 permisos de ubicación y notificaciones al aceptar compartir. El servicio
-visible se detiene desde la app o su notificación. El acceso de uso solo se
-declara en depuración y se activa en Ajustes. VPN, accesibilidad y lectura de
-notificaciones siguen fuera del producto actual.
+visible se detiene desde la app o su notificación. El acceso de uso se declara
+en `debug` y `managed` y se activa en Ajustes. VPN, accesibilidad y lectura de
+notificaciones siguen fuera del producto actual. El bloqueo local requiere
+un [emulador administrado de laboratorio](docs/android-bloqueo-administrado.md).
 
 | Permiso / API | Para qué se usa | Módulo |
 |---|---|---|
 | `ACCESS_COARSE_LOCATION` / `ACCESS_FINE_LOCATION` | Ubicación aproximada o precisa | Ubicación |
 | `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_LOCATION` | Servicio visible durante el envío | Ubicación |
 | `PACKAGE_USAGE_STATS` | Tiempo de uso por app | Uso |
-| `BIND_VPN_SERVICE` | Filtro DNS local | Filtro web |
-| `BIND_ACCESSIBILITY_SERVICE` | Detectar app en primer plano para aplicar bloqueos | Límites |
-| `BIND_NOTIFICATION_LISTENER_SERVICE` | Leer notificaciones de mensajería | Mensajes |
+| `FOREGROUND_SERVICE_SPECIAL_USE` | Sesión visible de avisos o bloqueo en laboratorio | Límites |
+| `BIND_DEVICE_ADMIN` | Protege el receptor de administración exclusivo de `managed` | Límites |
+| `DevicePolicyManager.setPackagesSuspended` | Pausar y liberar las aplicaciones elegidas en el perfil administrado | Límites |
 | `POST_NOTIFICATIONS` | Notificación permanente y avisos | Todos |
 | `INTERNET`, `ACCESS_NETWORK_STATE` | Sincronización | Todos |
 
-Cada permiso se solicita **solo cuando se activa su módulo**, con una explicación en lenguaje claro.
+Los permisos que requieren una decisión de la persona se solicitan al activar
+el módulo. La administración del emulador se configura por separado.
 
 ---
 

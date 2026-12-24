@@ -70,7 +70,10 @@ La habilitación en staging o producción queda pendiente de las
 la revisión de permisos, privacidad y políticas de distribución de Android.
 El prototipo incluye [presupuestos por aplicación y descansos](api/limites-horarios.md).
 Los avisos requieren activación en el dispositivo. El tutor puede enviar
-una propuesta para revisar durante 24 horas. No hay suspensión forzosa.
+una propuesta para revisar durante 24 horas. En la variante administrada
+del laboratorio se puede [suspender aplicaciones](android-bloqueo-administrado.md)
+tras elegirlas y confirmar la sesión en el emulador. Esa decisión se conserva
+solo en memoria y se puede revocar en cualquier momento.
 
 ## Fase 5 — Capacidades de alta sensibilidad
 

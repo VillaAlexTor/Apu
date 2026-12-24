@@ -119,7 +119,7 @@ function TimingForm(props: ProposalProps) {
       </div>
       <ProposalDelivery {...props} code={code} />
       <p>En APU Familia abre <strong>Tiempo de uso → Límites y horarios</strong>. Elige una aplicación{!daily && " o un descanso general"} y pulsa <strong>Usar código de horario</strong>. Escribe el código o pulsa <strong>Consultar propuesta familiar</strong>. Revisa y guarda la regla.</p>
-      <p>APU ofrece avisos locales. Para bloquear una aplicación, configura su temporizador en Bienestar digital de Android.</p>
+      <p>Enviar una propuesta no activa bloqueos. En un teléfono personal puedes usar los avisos de APU o los temporizadores de Bienestar digital. En el laboratorio administrado, elige las aplicaciones y confirma el bloqueo en el propio dispositivo.</p>
     </>
   );
 }

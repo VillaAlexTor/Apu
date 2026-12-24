@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "Apu"
 include(":app")
+include(":fixture")

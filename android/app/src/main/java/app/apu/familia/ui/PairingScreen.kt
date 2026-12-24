@@ -57,6 +57,7 @@ fun PairingScreen(state: PairingState, model: PairingViewModel) {
                         Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 28.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
+                        ReleaseControls()
                         when (current.stage) {
                             Stage.Checking -> {
                                 LinearProgressIndicator(Modifier.fillMaxWidth())

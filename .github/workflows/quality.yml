@@ -29,7 +29,9 @@ jobs:
       - name: Compilar la app y verificar vinculación, permisos, tiempo de uso y horarios
         run: |
           bash gradlew --no-daemon --console=plain :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest :app:lintDebug :app:assembleRelease :app:lintRelease
+          bash gradlew --no-daemon --console=plain -PapuManagedTests=true :app:assembleManaged :app:assembleManagedAndroidTest :app:lintManaged :fixture:assembleDebug
           bash -n scripts/verify-emulator.sh
+          bash -n scripts/verify-managed.sh
           bash scripts/tests/EmulatorGuard.Tests.sh
           bash scripts/verify-apks.sh
       - name: Comprobar el diagnóstico USB simulado y el paquete de laboratorio

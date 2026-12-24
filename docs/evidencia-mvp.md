@@ -5,6 +5,30 @@ familias sintéticas, Edge y emuladores de Android 8, 9, 11 y 15. Esta matriz
 distingue las comprobaciones locales de la aceptación en staging exigida
 por los [criterios del MVP](criterios-aceptacion.md).
 
+## Bloqueo local de aplicaciones
+
+El 23 de diciembre de 2026, APU Familia 0.5.0 incorporó el
+[bloqueo local administrado](android-bloqueo-administrado.md) en un APK
+exclusivo para el laboratorio. Las pruebas utilizaron un vínculo sintético
+y una aplicación de lectura sin permisos. El guion comprobó las huellas de
+los tres APK instalados antes de asignar la administración temporal.
+
+| Comprobación | Evidencia local |
+|---|---|
+| Lógica de Android | 48 pruebas JVM aprobadas. Las 13 de [bloqueo y recuperación](../android/app/src/test/java/app/apu/familia/limits/BlockScheduleTest.kt) cubren la medianoche de Bolivia, los motivos simultáneos, el cambio de instalación, las sesiones interrumpidas y los fallos al liberar. |
+| Separación de variantes | Compilación y Lint sin errores en `debug`, `managed` y `release`. Las dos primeras tienen firma de depuración v2. Solo `managed` incluye el administrador. Se verificaron los permisos de los APK y 18 escenarios de rechazo y validación con ADB simulado. |
+| Android 11, API 30 | Pasaron los [seis casos instrumentados](../android/app/src/androidTest/java/app/apu/familia/limits/ManagedLimitsTest.kt). Se rechazó el bloqueo sin propietario, se respetó una suspensión previa, se recuperó el registro privado y se liberó al desvincular. Se comprobó la selección con cancelación y parada sin permiso de uso. |
+| Android 15, API 35 | Los mismos seis casos pasaron con el permiso de notificaciones concedido al APK de prueba. En el primer intento Android cerró el proceso por demora al iniciar. Se repitió la suite con los mismos APK tras desactivar el Bluetooth virtual que fallaba en la imagen del emulador. |
+| Acceso de uso revocado en Android 15 | En un séptimo caso se retiró el permiso mientras el selector estaba abierto. Al confirmar apareció la explicación y la acción para revisar Ajustes. La sesión permaneció inactiva y el paquete disponible. Se verificó la retirada final del administrador temporal. |
+| Reloj y uso reales del emulador | Al terminar el descanso el paquete volvió a estar disponible y la sesión siguió activa. Tras consumir un minuto adicional en primer plano, Android suspendió la aplicación. La acción de la notificación la liberó. El guion retiró la administración al cerrar. |
+| Interfaz | En Android 11 y 15 se repitió la selección en tema claro y en oscuro al 130 %, desde un formulario sin aplicaciones preseleccionadas. |
+| Variante ordinaria en Android 15 | Ocho pruebas instrumentadas aprobadas. Cinco de vinculación, interfaz y almacenamiento, dos de límites con y sin permiso y una de aviso al consumir el minuto siguiente de uso real. El diagnóstico USB pasó 19 escenarios simulados. |
+
+Los resultados se limitan al laboratorio. Faltan mediciones físicas, pruebas
+de perfil de trabajo independiente y revisión de distribución. La aplicación
+ordinaria para teléfonos conserva los avisos locales. El panel sigue enviando
+propuestas que se revisan en el equipo.
+
 ## Horarios por días de la semana
 
 El 23 de diciembre de 2026, APU Familia 0.4.1 amplió la selección a varias

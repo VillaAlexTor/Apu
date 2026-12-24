@@ -33,6 +33,8 @@ private data class EditingLimit(val app: LocalApp, val previous: AppLimit? = nul
 internal fun LimitScreen(id: String, back: () -> Unit) {
     val context = LocalContext.current
     val store = (context.applicationContext as ApuApplication).limits
+    val blocking = (context.applicationContext as ApuApplication).blocking
+    val blockState by blocking.status.collectAsState()
     val monitoring by store.monitoring.collectAsState()
     val scope = rememberCoroutineScope()
     var rules by remember(id) { mutableStateOf<List<AppLimit>?>(null) }
@@ -114,11 +116,16 @@ internal fun LimitScreen(id: String, back: () -> Unit) {
         scope.launch {
             try {
                 val wasMonitoring = monitoring
-                if (wasMonitoring) context.stopLimits()
+                val wasBlocking = blockState.running
+                if (wasMonitoring || wasBlocking) context.stopLimits()
                 rules = store.change(id, previous, item)
                 reading = Reading(Instant.now())
                 closeStep()
-                message = if (wasMonitoring && rules.orEmpty().any { it.enabled }) "$feedback Vuelve a activar los avisos." else feedback
+                message = when {
+                    wasBlocking -> "$feedback Se detuvo el bloqueo. Puedes volver a elegir qué bloquear."
+                    wasMonitoring && rules.orEmpty().any { it.enabled } -> "$feedback Vuelve a activar los avisos."
+                    else -> feedback
+                }
                 scroll.scrollTo(0)
             } catch (cancel: CancellationException) {
                 throw cancel
@@ -130,13 +137,18 @@ internal fun LimitScreen(id: String, back: () -> Unit) {
         try { context.startActivity(intent) }
         catch (_: Exception) { error = "Abre Ajustes manualmente para revisar los permisos." }
     }
-    fun start() {
+    fun start(approved: Set<ApprovedApp> = emptySet()) {
         message = ""
         error = ""
         try {
-            if (context.canNotifyLimits()) context.startLimits(id)
-            else error = "Activa las notificaciones de APU y sus canales de avisos."
-        } catch (_: Exception) { error = "No se pudieron iniciar los avisos. Revisa los permisos." }
+            if (list.orEmpty().needsUsageAccess() && !context.usageAllowed()) {
+                allowed = false
+                error = "Se perdió el acceso de uso. Revisa el permiso para iniciar la sesión."
+            } else if (!context.canNotifyLimits()) {
+                error = "Activa las notificaciones de APU y sus canales de avisos."
+            } else context.startLimits(id, approved)
+        } catch (_: Exception) { error = "No se pudo iniciar la sesión. Revisa los permisos." }
+        if (approved.isNotEmpty() || error.isNotEmpty()) scope.launch { scroll.scrollTo(0) }
     }
     val notificationRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { start() }
 
@@ -150,8 +162,17 @@ internal fun LimitScreen(id: String, back: () -> Unit) {
                 TextButton(onClick = ::leave, enabled = !busy, contentPadding = PaddingValues(0.dp)) {
                     Text(if (editor == null && !selecting) "Volver a tiempo de uso" else "Volver a límites")
                 }
+                ReleaseControls()
+                if (blockState.running) {
+                    Text("Guardar, pausar o eliminar una regla detendrá el bloqueo de todas las aplicaciones elegidas.")
+                }
                 if (error.isNotEmpty()) {
                     Text(error, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
+                    if (!allowed && list.orEmpty().needsUsageAccess()) {
+                        TextButton(onClick = { settings(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }) {
+                            Text("Revisar permiso en Ajustes")
+                        }
+                    }
                     if (list == null) TextButton(onClick = { retry++; error = "" }) { Text("Reintentar") }
                 }
                 when {
@@ -199,37 +220,54 @@ internal fun LimitScreen(id: String, back: () -> Unit) {
                                     })
                                 }
                             }
-                            Text(if (monitoring) "Avisos activos" else "Avisos desactivados", style = MaterialTheme.typography.titleLarge)
-                            Text(if (list.needsUsageAccess()) "APU revisa los minutos en este teléfono mientras la pantalla está encendida."
-                                else "APU comprueba el horario con la pantalla encendida, sin leer el uso de las aplicaciones.")
-                            Text("Puedes detener los avisos desde la notificación. Los avisos no bloquean otras aplicaciones.")
-                            if (monitoring) {
-                                Button(onClick = { context.stopLimits() }, modifier = Modifier.fillMaxWidth()) { Text("Detener avisos") }
-                            } else if (!allowed && list.needsUsageAccess()) {
-                                Text("Para calcular los minutos y recibir avisos, permite el acceso de uso de APU.")
-                                OutlinedButton(onClick = { settings(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }) {
-                                    Text("Revisar acceso de uso")
+                            if (!blockState.running && !blockState.pendingRelease) {
+                                Text(if (monitoring) "Avisos activos" else "Avisos desactivados",
+                                    Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+                                Text(if (list.needsUsageAccess()) "APU revisa los minutos en este teléfono mientras la pantalla está encendida."
+                                    else "APU comprueba el horario con la pantalla encendida, sin leer el uso de las aplicaciones.")
+                                Text("Puedes detener los avisos desde la notificación. Los avisos no bloquean otras aplicaciones.")
+                                if (monitoring) {
+                                    Button(onClick = { context.stopLimits() }, modifier = Modifier.fillMaxWidth()) { Text("Detener avisos") }
+                                } else if (!allowed && list.needsUsageAccess()) {
+                                    Text("Para calcular los minutos y recibir avisos, permite el acceso de uso de APU.")
+                                    OutlinedButton(onClick = { settings(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }) {
+                                        Text("Revisar acceso de uso")
+                                    }
+                                } else {
+                                    val enableAlerts: () -> Unit = {
+                                        if (Build.VERSION.SDK_INT >= 33 && !context.canNotifyLimits()) {
+                                            notificationRequest.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                        } else start()
+                                    }
+                                    val enabled = !busy && list.any { it.enabled }
+                                    if (blocking.available() && context.canNotifyLimits()) {
+                                        OutlinedButton(onClick = enableAlerts, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+                                            Text("Activar avisos")
+                                        }
+                                    } else {
+                                        Button(onClick = enableAlerts, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+                                            Text("Activar avisos")
+                                        }
+                                    }
+                                    if (!context.canNotifyLimits()) {
+                                        TextButton(onClick = {
+                                            settings(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+                                        }) { Text("Configurar notificaciones") }
+                                    }
                                 }
-                            } else {
-                                Button(onClick = {
-                                    if (Build.VERSION.SDK_INT >= 33 && !context.canNotifyLimits()) {
-                                        notificationRequest.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                    } else start()
-                                }, enabled = !busy && list.any { it.enabled }, modifier = Modifier.fillMaxWidth()) {
-                                    Text("Activar avisos")
-                                }
-                                if (!context.canNotifyLimits()) {
-                                    TextButton(onClick = {
-                                        settings(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                                            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
-                                    }) { Text("Configurar notificaciones") }
+                                if (blocking.installed) {
+                                    HorizontalDivider()
+                                    ManagedLimits(id, list, allowed, busy) { start(it) }
                                 }
                             }
                         }
-                        HorizontalDivider()
-                        Text("Bloqueo del sistema", style = MaterialTheme.typography.titleMedium)
-                        Text("Para pausar una aplicación al agotar sus minutos, abre Bienestar digital en Ajustes y configura su temporizador si está disponible. Los ajustes de Android son independientes de APU.")
-                        TextButton(onClick = { settings(Intent(Settings.ACTION_SETTINGS)) }) { Text("Abrir ajustes de Android") }
+                        if (!blocking.installed || !blocking.available()) {
+                            HorizontalDivider()
+                            Text("Bloqueo del sistema", style = MaterialTheme.typography.titleMedium)
+                            Text("Para pausar una aplicación al agotar sus minutos, abre Bienestar digital en Ajustes y configura su temporizador si está disponible. Los ajustes de Android son independientes de APU.")
+                            TextButton(onClick = { settings(Intent(Settings.ACTION_SETTINGS)) }) { Text("Abrir ajustes de Android") }
+                        }
                         Spacer(Modifier.height(8.dp))
                     }
                 }

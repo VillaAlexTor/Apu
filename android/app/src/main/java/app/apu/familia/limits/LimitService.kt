@@ -17,6 +17,7 @@ import app.apu.familia.BuildConfig
 import app.apu.familia.MainActivity
 import app.apu.familia.R
 import app.apu.familia.usage.usageAllowed
+import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +26,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal const val SESSION_ID = 21
 internal const val ALERT_ID = 22
@@ -32,6 +34,8 @@ private const val SESSION = "apu.local.limits"
 private const val ALERTS = "apu.local.breaks"
 private const val STOP = "app.apu.familia.STOP_LIMITS"
 private const val LINK = "link"
+private const val TARGETS = "approved_apps"
+private const val INSTALLS = "approved_installs"
 
 internal fun Context.canNotifyLimits(): Boolean {
     if (!BuildConfig.DEBUG || Build.VERSION.SDK_INT < 28) return false
@@ -44,22 +48,31 @@ internal fun Context.canNotifyLimits(): Boolean {
         }
 }
 
-internal fun Context.startLimits(id: String) {
+internal fun Context.startLimits(id: String, approved: Set<ApprovedApp> = emptySet()) {
     check(canNotifyLimits())
-    checkNotNull(startForegroundService(Intent(this, LimitService::class.java).putExtra(LINK, id)))
+    val request = Intent(this, LimitService::class.java).putExtra(LINK, id)
+    if (approved.isNotEmpty()) {
+        check((applicationContext as ApuApplication).blocking.available())
+        request.putExtra(TARGETS, approved.map { it.target }.toTypedArray())
+        request.putExtra(INSTALLS, approved.map { it.installedAt }.toLongArray())
+    }
+    checkNotNull(startForegroundService(request))
 }
 
 internal fun Context.stopLimits() {
+    (applicationContext as? ApuApplication)?.blocking?.release()
     stopService(Intent(this, LimitService::class.java))
 }
 
-// Only the debug manifest declares this service. No receiver, boot start,
-// network client, automatic restart, overlay or device administration.
+// Only the two lab variants declare this service. No network control,
+// automatic restart or overlay. Only managed has a policy adapter.
 class LimitService : Service() {
     private val limits get() = (application as ApuApplication).limits
+    private val blocking get() = (application as ApuApplication).blocking
     private val manager get() = getSystemService(NotificationManager::class.java)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var session: Job? = null
+    private var managed = false
 
     override fun onBind(intent: Intent?) = null
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -75,7 +88,14 @@ class LimitService : Service() {
                 NotificationChannel(ALERTS, "Límites y descansos", NotificationManager.IMPORTANCE_DEFAULT),
             ))
             check(canNotifyLimits())
-            val running = notification(SESSION, "Avisos de tiempo activos", "APU comprueba los límites en este teléfono.")
+            val apps = intent.getStringArrayExtra(TARGETS).orEmpty()
+            managed = apps.isNotEmpty()
+            val running = if (managed) {
+                val installed = checkNotNull(intent.getLongArrayExtra(INSTALLS))
+                check(apps.size == installed.size && apps.size <= MAX_RULES)
+                blocking.begin(apps.indices.mapTo(mutableSetOf()) { ApprovedApp(apps[it], installed[it]) })
+                notification(SESSION, "Bloqueo de aplicaciones activo", "Detén la sesión para liberar las aplicaciones.")
+            } else notification(SESSION, "Avisos de tiempo activos", "APU comprueba los límites en este teléfono.")
             if (Build.VERSION.SDK_INT >= 34) {
                 startForeground(SESSION_ID, running, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
             } else {
@@ -103,14 +123,30 @@ class LimitService : Service() {
         val reader = LimitReader()
         val power = getSystemService(PowerManager::class.java)
         val warnings = LimitAlerts()
+        var lastStatus: BlockStatus? = null
+        val rules = limits.read(id).filter { it.enabled }
         while (canNotifyLimits()) {
-            val rules = limits.read(id).filter { it.enabled }
             if (rules.isEmpty() || (rules.needsUsageAccess() && !usageAllowed())) return
             val awake = power.isInteractive
-            if (awake) {
-                val reading = reader.read(this, rules)
+            if (awake || managed) {
+                val reading = if (awake) reader.read(this, rules) else Reading(Instant.now())
                 if (!canNotifyLimits() || (rules.needsUsageAccess() && !usageAllowed()) ||
                     limits.read(id).filter { it.enabled } != rules) return
+                if (managed) {
+                    withContext(Dispatchers.IO) { blocking.update(rules, reading) }
+                    val current = blocking.status.value
+                    if (!current.running) return
+                    if (current != lastStatus) {
+                        val state = if (current.rejected > 0) "Algunas aplicaciones no se pudieron bloquear."
+                            else "Aplicaciones suspendidas · ${current.paused.size}"
+                        manager.notify(SESSION_ID, notification(SESSION, "Bloqueo de aplicaciones activo", state))
+                        lastStatus = current
+                    }
+                }
+                if (!awake) {
+                    delay(30_000)
+                    continue
+                }
                 val alerts = rules.mapNotNull { item ->
                     val status = item.rule.status(reading.time, reading.minutes[item.target])
                     if (!warnings.check(item, status)) return@mapNotNull null
@@ -146,7 +182,9 @@ class LimitService : Service() {
             .setVisibility(Notification.VISIBILITY_SECRET)
             .setOngoing(channel == SESSION)
             .setAutoCancel(channel != SESSION)
-            .addAction(Notification.Action.Builder(null, "Detener avisos", stop).build())
+            .setOnlyAlertOnce(channel == SESSION)
+            .addAction(Notification.Action.Builder(null,
+                if (managed) "Detener y liberar" else "Detener avisos", stop).build())
             .apply {
                 if (Build.VERSION.SDK_INT >= 31) setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
             }
@@ -155,6 +193,7 @@ class LimitService : Service() {
 
     override fun onDestroy() {
         scope.cancel()
+        blocking.release()
         limits.setMonitoring(false)
         manager.cancel(ALERT_ID)
         stopForeground(STOP_FOREGROUND_REMOVE)

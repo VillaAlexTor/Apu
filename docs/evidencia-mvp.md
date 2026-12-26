@@ -307,7 +307,32 @@ usan bases sintéticas y conexiones independientes.
   conectado a B recibió `refresh` al actualizar la asignación desde A tras
   28 segundos de espera. Al retirar al tutor desde A, B cerró con `1008`.
 
-Queda pendiente probar el balanceador y las condiciones de red reales.
+## Balanceo y recuperación de la API
+
+El 25 de diciembre de 2026 se ejecutó el [laboratorio aislado](balanceador.md)
+con HAProxy 3.2, dos procesos de APU 0.14.0, el panel y PostgreSQL 18.
+La primera ejecución reveló una colisión al crear la tabla de versiones.
+Tras inicializarla bajo el bloqueo de migraciones, el arranque conjunto
+terminó sin errores de PostgreSQL.
+
+- Las seis lecturas de una misma sesión se repartieron 3 y 3. El panel
+  privado mostró la organización sintética y prohibió almacenar la respuesta.
+- Se rechazaron el origen ajeno y el cierre de sesión sin CSRF. El intento
+  13 de previsualización vacía recibió `429` y `Retry-After` de 300 segundos.
+- Tras 28 segundos, el canal WSS recibió `refresh` desde la otra réplica.
+  Retirar el permiso cerró el canal con `1008`.
+- Después de retirar cada réplica, la otra atendió las seis lecturas. Sin
+  réplicas la API respondió `503` y la portada `200`. Tras recuperar ambas,
+  las seis lecturas volvieron a repartirse 3 y 3.
+
+El 26 de diciembre se repitió el ensayo. Tras agotar el cupo de un cliente,
+otro conectado desde una red distinta conservó el suyo. Al retirar el permiso
+`UPDATE` sobre `attempt_windows`, ambas API siguieron respondiendo en
+`/healthz`, pero HAProxy dejó de enviarles peticiones y devolvió `503`.
+Tras restablecer el permiso, las consultas se repartieron 3 y 3 sin reinicios.
+
+Quedan pendientes la infraestructura del proveedor, el origen de producción,
+las condiciones de red reales y las mediciones de continuidad bajo carga.
 
 ## Pendiente antes de aceptar el MVP
 

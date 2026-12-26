@@ -1,0 +1,137 @@
+# Isolated synthetic deployment. No host ports, external networks or user .env.
+x-locked: &locked
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=32m"]
+
+x-api: &api
+  <<: *locked
+  build: ../../backend
+  entrypoint: [sh, /start-api.sh]
+  environment:
+    APU_ENV: production
+    APU_HTTP_ADDR: ":8080"
+    APU_ALLOWED_ORIGIN: https://apu.test:8443
+    APU_COOKIE_SECURE: "true"
+    APU_SMTP_ADDRESS: mail.invalid:587
+    APU_SMTP_FROM: apu@example.invalid
+  volumes:
+    - ./start-api.sh:/start-api.sh:ro
+    - api:/run/api:ro
+    - trust:/run/trust:ro
+  networks: [upstream, data]
+  depends_on:
+    postgres: {condition: service_healthy}
+    edge: {condition: service_started}
+  healthcheck:
+    test: [CMD, wget, -qO-, http://127.0.0.1:8080/readyz]
+    interval: 2s
+    timeout: 3s
+    retries: 25
+
+x-probe: &probe
+  <<: *locked
+  build:
+    context: ../../backend
+    dockerfile: ../infra/edge/probe.Dockerfile
+  environment:
+    SSL_CERT_FILE: /run/trust/ca.crt
+  profiles: [checks]
+
+services:
+  issuer:
+    build:
+      context: .
+      dockerfile: issuer.Dockerfile
+    network_mode: none
+    read_only: true
+    tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=8m"]
+    volumes:
+      - trust:/trust
+      - tls:/tls
+      - db:/db
+      - api:/api
+      - fixture:/fixture
+
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: apu_edge_lab
+      POSTGRES_PASSWORD_FILE: /run/db/bootstrap
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    command: [postgres, -c, ssl=on, -c, ssl_cert_file=/run/db/server.crt, -c, ssl_key_file=/run/db/server.key, -c, hba_file=/etc/apu-pg-hba.conf]
+    networks: [data]
+    volumes:
+      - db:/run/db:ro
+      - ./pg_hba.conf:/etc/apu-pg-hba.conf:ro
+      - ./init-db.sh:/docker-entrypoint-initdb.d/10-role.sh:ro
+    tmpfs: ["/var/lib/postgresql:rw,size=768m"]
+    depends_on:
+      issuer: {condition: service_completed_successfully}
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, apu_app, -d, apu_edge_lab]
+      interval: 2s
+      timeout: 3s
+      retries: 25
+
+  edge:
+    <<: *locked
+    image: haproxy:3.2-alpine@sha256:b0277d2d1dd31051fc74fe5f81b3ed1c9df10046b43a5ec3cf7eb3ce1e7a7d62
+    environment:
+      APU_PUBLIC_HOST: apu.test:8443
+    volumes:
+      - ./haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+      - tls:/run/tls:ro
+    networks:
+      client: {aliases: [apu.test]}
+      upstream:
+      web: {aliases: [apu.test]}
+    depends_on:
+      issuer: {condition: service_completed_successfully}
+
+  api-a: *api
+  api-b: *api
+
+  dashboard:
+    <<: *locked
+    build:
+      context: ../../dashboard
+      args:
+        NEXT_PUBLIC_API_BASE_URL: https://apu.test:8443/api/v1
+    environment:
+      APU_INTERNAL_API_URL: https://apu.test:8443/api/v1
+      NODE_EXTRA_CA_CERTS: /run/trust/ca.crt
+    networks: [web]
+    tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=32m", "/app/.next/cache:rw,nosuid,nodev,uid=10001,gid=10001,size=64m"]
+    volumes: ["trust:/run/trust:ro"]
+    depends_on:
+      issuer: {condition: service_completed_successfully}
+
+  seed:
+    <<: *probe
+    networks: [data]
+    volumes:
+      - trust:/run/trust:ro
+      - api:/run/api:ro
+      - fixture:/fixture
+
+  probe:
+    <<: *probe
+    networks: [client]
+    volumes:
+      - trust:/run/trust:ro
+      - fixture:/fixture:ro
+
+networks:
+  client: {internal: true}
+  upstream: {internal: true}
+  web: {internal: true}
+  data: {internal: true}
+
+volumes:
+  trust:
+  tls:
+  api:
+  db:
+  fixture:

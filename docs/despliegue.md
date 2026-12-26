@@ -10,7 +10,14 @@
 Cada entorno tiene base de datos, claves, credenciales y proveedores de pago
 independientes. El repositorio y los artefactos de producción son privados.
 
-## Pipeline
+## Validación del balanceador
+
+El [ensayo de HAProxy y la comprobación de lectura](balanceador.md) separan
+la prueba de fallos en Docker de la verificación del origen autorizado.
+Para aceptar producción, registrar la revisión desplegada, la salud de cada
+réplica, la evidencia del proveedor y la última restauración probada.
+
+## Pipeline previsto
 
 1. Formato y lint.
 2. Tests unitarios.

@@ -295,6 +295,8 @@ Las rutas de [emparejamiento y revocación](docs/api/emparejamiento.md) también
 están disponibles. El [contrato de ubicación](docs/api/ubicacion.md) incluye
 consentimiento, lotes firmados, historial, zonas y actualizaciones por
 [WebSocket entre servidores](docs/eventos.md#websocket).
+El [laboratorio de HAProxy](docs/balanceador.md) comprueba sesiones, avisos
+y recuperación de la API con dos réplicas y datos sintéticos.
 El [ensayo de tiempo de uso](docs/api/tiempo-de-uso.md) añade
 `POST /devices/{deviceId}/usage` y `POST /devices/{deviceId}/usage/erase`.
 Los miembros autorizados consultan

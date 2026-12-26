@@ -4,14 +4,17 @@ Esta guía permite iniciar el frontend, el backend o todo APU usando imágenes
 separadas. Los valores incluidos son exclusivamente para desarrollo local y no
 deben reutilizarse en producción.
 
+Para probar TLS, WebSocket y la caída de dos réplicas, usa el
+[laboratorio de HAProxy](balanceador.md). Tiene redes y volúmenes propios
+y funciona sin publicar puertos en el equipo.
+
 ## Estado actual
 
 - El panel incluye acceso, seguridad, plataforma, administración y vista del tutor.
 - La API Go gestiona identidad, MFA TOTP, organizaciones, familias, suscripciones,
   emparejamiento de dispositivos y auditoría.
 - PostgreSQL aplica las migraciones al arrancar la API.
-- **Android:** aún no existe una aplicación compilable y no forma parte de
-  `compose.yaml`.
+- La [app Android](../android/README.md) se compila por separado.
 
 ## Requisitos
 
@@ -64,7 +67,7 @@ Alternativa sin Compose:
 
 ```bash
 docker build -t apu-dashboard ./dashboard
-docker run --rm -p 3001:3000 apu-dashboard
+docker run --rm -p 127.0.0.1:3001:3000 apu-dashboard
 ```
 
 ## 2. Encender el backend
@@ -97,7 +100,7 @@ una URL de PostgreSQL accesible desde el contenedor:
 
 ```bash
 docker build -t apu-backend ./backend
-docker run --rm -p 8081:8080 \
+docker run --rm -p 127.0.0.1:8081:8080 \
   -e APU_ENV=local \
   -e APU_HTTP_ADDR=:8080 \
   -e APU_DATABASE_URL=postgres://apu:password@host.docker.internal:5432/apu?sslmode=disable \

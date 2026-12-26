@@ -76,6 +76,11 @@ func migrate(ctx context.Context, config *pgxpool.Config) error {
 	if err != nil {
 		return err
 	}
+	// Goose's Up first runs HasPending without the session lock. Bootstrap
+	// the version table through a locked call before that initial read.
+	if _, err := provider.GetDBVersion(ctx); err != nil {
+		return fmt.Errorf("initialize migration history: %w", err)
+	}
 	if _, err := provider.Up(ctx); err != nil {
 		return fmt.Errorf("apply migrations: %w", err)
 	}

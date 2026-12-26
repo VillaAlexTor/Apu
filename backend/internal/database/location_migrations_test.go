@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	"errors"
 	"net/url"
 	"os"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pressly/goose/v3"
 )
 
@@ -66,6 +68,21 @@ func scratchDatabase(t *testing.T) string {
 	return base.String()
 }
 
+// Goose can retry table creation after a collision, so checking only the
+// final schema misses the initial PostgreSQL error.
+type migrationTrace struct{ t *testing.T }
+
+func (migrationTrace) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
+	return ctx
+}
+
+func (m migrationTrace) TraceQueryEnd(_ context.Context, _ *pgx.Conn, data pgx.TraceQueryEndData) {
+	var pg *pgconn.PgError
+	if errors.As(data.Err, &pg) && (pg.Code == "23505" || pg.Code == "42P07") {
+		m.t.Errorf("concurrent DDL collision, SQLSTATE %s", pg.Code)
+	}
+}
+
 func TestConcurrentMigrationStartup(t *testing.T) {
 	dsn := scratchDatabase(t)
 	ctx := t.Context()
@@ -79,6 +96,7 @@ func TestConcurrentMigrationStartup(t *testing.T) {
 				t.Error(err)
 				return
 			}
+			cfg.ConnConfig.Tracer = migrationTrace{t}
 			pool, err := Open(ctx, cfg)
 			if err != nil {
 				t.Error(err)
@@ -158,7 +176,7 @@ func testLocationSchema(t *testing.T, db *sql.DB) {
 	check(goose.UpContext(ctx, db, "migrations"))
 	version, err := goose.GetDBVersionContext(ctx, db)
 	check(err)
-	if version < 15 {
+	if version < 16 {
 		t.Fatal("failed to reapply location schema")
 	}
 }

@@ -35,7 +35,15 @@ SELECT (SELECT max(version_id) FROM goose_db_version WHERE is_applied),
 SQL
 }
 before=$(snapshot "$POSTGRES_DB")
-pg_dump --format=custom --no-acl --exclude-table-data=public.websocket_slots "$POSTGRES_DB" |
+# Never restore credentials that may have been used or revoked since the
+# snapshot. Keep the table definitions and preserve shared attempt limits.
+pg_dump --format=custom --no-acl \
+    --exclude-table-data=public.sessions \
+    --exclude-table-data=public.auth_challenges \
+    --exclude-table-data=public.password_reset_tokens \
+    --exclude-table-data=public.mfa_recovery_codes \
+    --exclude-table-data=public.pairing_codes \
+    --exclude-table-data=public.websocket_slots "$POSTGRES_DB" |
     pg_restore --no-owner --no-acl --single-transaction --exit-on-error -d "$target"
 [ "$before" = "$(snapshot "$target")" ] || { echo "Restored counts differ" >&2; exit 1; }
 
@@ -52,8 +60,19 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM attempt_windows WHERE attempts > 0 AND octet_length(bucket) = 32) THEN
         RAISE EXCEPTION 'Missing shared attempt counters after restore';
     END IF;
-    IF EXISTS (SELECT 1 FROM websocket_slots) THEN
-        RAISE EXCEPTION 'WebSocket leases outlived the originating deployment';
+    IF EXISTS (SELECT 1 FROM websocket_slots)
+        OR EXISTS (SELECT 1 FROM sessions)
+        OR EXISTS (SELECT 1 FROM auth_challenges)
+        OR EXISTS (SELECT 1 FROM password_reset_tokens)
+        OR EXISTS (SELECT 1 FROM mfa_recovery_codes)
+        OR EXISTS (SELECT 1 FROM pairing_codes) THEN
+        RAISE EXCEPTION 'A temporary credential or lease survived the restore';
+    END IF;
+    -- Preserve invitation history, but require a newly issued activation link.
+    UPDATE user_invitations SET revoked_at=clock_timestamp()
+        WHERE accepted_at IS NULL AND revoked_at IS NULL;
+    IF EXISTS (SELECT 1 FROM user_invitations WHERE accepted_at IS NULL AND revoked_at IS NULL) THEN
+        RAISE EXCEPTION 'A pending invitation survived the restore';
     END IF;
     IF NOT EXISTS (
         SELECT 1 FROM subscriptions s
@@ -126,4 +145,4 @@ BEGIN
 END $$;
 SQL
 [ "$before" = "$(snapshot "$POSTGRES_DB")" ] || { echo "Source changed during drill" >&2; exit 1; }
-echo "Restore verified: schema, subscriptions, audit, revocation, encrypted history, geofences and tenant isolation."
+echo "Restore verified: schema, subscriptions, audit, revoked credentials, encrypted history, geofences and tenant isolation."

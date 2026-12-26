@@ -19,10 +19,12 @@ chown 99:99 /tls/edge.pem
 cp postgres.crt /db/server.crt
 cp postgres.key /db/server.key
 openssl rand -hex 32 > /db/bootstrap
+openssl rand -hex 32 > /migrator/password
+cp /migrator/password /db/migrator
 openssl rand -hex 32 > /api/password
 cp /api/password /db/password
 openssl rand -base64 32 | tr -d '=\n' > /api/mfa
 openssl rand -base64 32 | tr -d '=\n' > /api/fields
 chown 70:70 /db/*
-chown 10001:10001 /api/* /fixture
+chown 10001:10001 /api/* /migrator/password /fixture
 chmod 700 /fixture

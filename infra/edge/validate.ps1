@@ -27,7 +27,18 @@ function Invoke-ApuProbe([string]$Name) {
     return $result
 }
 
+function Wait-ApuRoutes([ValidateSet('both','api-a','api-b','none')][string]$Expected) {
+    $deadline = [DateTime]::UtcNow.AddSeconds(40)
+    do {
+        $state = Invoke-ApuLabCompose exec -T edge wget -T 2 -qO- http://127.0.0.1:8404/
+        if ($state -eq $Expected) {return}
+        Start-Sleep -Seconds 1
+    } while ([DateTime]::UtcNow -lt $deadline)
+    throw "HAProxy mantiene $state en vez de $Expected."
+}
+
 function Assert-ApuRoutes([string]$Expected) {
+    Wait-ApuRoutes $Expected
     $result = Invoke-ApuProbe Healthy
     $ids = [regex]::Matches($result, 'route (req_[A-Z2-7]{26})')
     if ($ids.Count -ne 6) { throw 'Se esperaban seis solicitudes con correlación.' }
@@ -53,7 +64,6 @@ function Start-ApuReplica([ValidateSet('api-a','api-b')][string]$Service) {
     for ($n=0; $n -lt 35; $n++) {
         $health = docker inspect --format '{{.State.Health.Status}}' $id
         if ($health -eq 'healthy') {
-            Start-Sleep -Seconds 6
             return
         }
         Start-Sleep -Seconds 1
@@ -63,13 +73,12 @@ function Start-ApuReplica([ValidateSet('api-a','api-b')][string]$Service) {
 
 function Stop-ApuReplica([ValidateSet('api-a','api-b')][string]$Service) {
     Invoke-ApuLabCompose stop --timeout 12 $Service
-    Start-Sleep -Seconds 6
 }
 
 Write-Host "Laboratorio temporal $project"
 Invoke-ApuLabCompose config --quiet
 try {
-    Invoke-ApuLabCompose build --quiet issuer api-a api-b dashboard seed probe
+    Invoke-ApuLabCompose build --quiet issuer migrate api-a api-b dashboard seed probe
     Invoke-ApuLabCompose up --detach --no-build --wait --wait-timeout 115 postgres edge dashboard api-a api-b
     $dbLog = (Invoke-ApuLabCompose logs --no-color postgres) -join ' '
     if ($dbLog -match 'duplicate key|already exists|ERROR:|PANIC:') {throw 'Se detectó un error al iniciar PostgreSQL.'}
@@ -79,7 +88,7 @@ try {
     Write-Host 'OK migraciones, TLS PostgreSQL y dos receptores'
     $init = Invoke-ApuLabCompose run --rm --no-deps -T seed '-test.run' '^TestLabSeed$'
     if ( ($init -join ' ') -notmatch '--- PASS: TestLabSeed ') {throw 'Falta la sesión sintética.'}
-    Start-Sleep -Seconds 5
+    Write-Host 'OK rol de API sin propiedad del esquema, edición de auditoría ni asignación de roles de plataforma'
     Assert-ApuRoutes both
     $null = Invoke-ApuProbe Boundary
     # A second client on the web network must still have a separate budget.
@@ -107,9 +116,11 @@ if (res.status !== 400) throw new Error("Second client HTTP " + res.status);
     Stop-ApuReplica api-a
     Assert-ApuRoutes api-b
     Start-ApuReplica api-a
+    Wait-ApuRoutes both
     Stop-ApuReplica api-b
     Assert-ApuRoutes api-a
     Stop-ApuReplica api-a
+    Wait-ApuRoutes none
     $null = Invoke-ApuProbe Unavailable
     Write-Host 'OK API sin réplicas devuelve 503 y el panel público sigue disponible'
     Start-ApuReplica api-a
@@ -119,7 +130,7 @@ if (res.status !== 400) throw new Error("Second client HTTP " + res.status);
     # This targets only the disposable database created by this project.
     try {
         $null = Invoke-ApuLabCompose exec -T --user postgres postgres psql -X -v ON_ERROR_STOP=1 -U postgres -d apu_edge_lab -c 'REVOKE UPDATE ON attempt_windows FROM apu_app'
-        Start-Sleep -Seconds 6
+        Wait-ApuRoutes none
         foreach ($service in @('api-a','api-b')) {
             $null = Invoke-ApuLabCompose exec -T $service wget -qO- http://127.0.0.1:8080/healthz
         }
@@ -128,7 +139,17 @@ if (res.status !== 400) throw new Error("Second client HTTP " + res.status);
     } finally {
         $null = Invoke-ApuLabCompose exec -T --user postgres postgres psql -X -v ON_ERROR_STOP=1 -U postgres -d apu_edge_lab -c 'GRANT UPDATE ON attempt_windows TO apu_app'
     }
-    Start-Sleep -Seconds 6
+    Wait-ApuRoutes both
+    # A new privilege on a single audit column must also take both API
+    # processes out of rotation, even while their connections are pooled.
+    try {
+        $null = Invoke-ApuLabCompose exec -T --user postgres postgres psql -X -v ON_ERROR_STOP=1 -U postgres -d apu_edge_lab -c 'GRANT UPDATE (action) ON audit_log TO apu_app'
+        Wait-ApuRoutes none
+        $null = Invoke-ApuProbe Unavailable
+        Write-Host 'OK retirada de réplicas con permisos excesivos de auditoría'
+    } finally {
+        $null = Invoke-ApuLabCompose exec -T --user postgres postgres psql -X -v ON_ERROR_STOP=1 -U postgres -d apu_edge_lab -c 'REVOKE UPDATE (action) ON audit_log FROM apu_app'
+    }
     Assert-ApuRoutes both
     Write-Host 'OK recuperación completa del laboratorio'
 } finally {

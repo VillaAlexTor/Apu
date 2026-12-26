@@ -86,3 +86,13 @@ agrupación por sesión. Verifica también las versiones del secreto y la
 sincronización horaria entre instancias. No registres el contenido de los
 avisos, los datos de las reservas ni las cabeceras de sesión.
 
+## Privilegios de PostgreSQL
+
+En staging y producción, `/readyz` también comprueba los
+[permisos críticos de la API](despliegue.md#migraciones). Si `/healthz`
+responde y `/readyz` devuelve `503`, comprobar conexión, modo de escritura
+y cambios de privilegios. Una concesión de edición de auditoría sobre una
+sola columna también impide recibir tráfico. Investigar el cambio antes de
+restablecer los permisos y confirmar la recuperación en el balanceador.
+La respuesta pública no incluye el nombre del usuario de base de datos.
+

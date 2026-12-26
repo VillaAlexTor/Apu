@@ -331,6 +331,13 @@ otro conectado desde una red distinta conservó el suyo. Al retirar el permiso
 `/healthz`, pero HAProxy dejó de enviarles peticiones y devolvió `503`.
 Tras restablecer el permiso, las consultas se repartieron 3 y 3 sin reinicios.
 
+En otro ensayo del 26 de diciembre, `apu-migrate` preparó la base y las dos
+réplicas usaron una cuenta independiente. Al concederle `UPDATE (action)`
+sobre `audit_log` con las conexiones abiertas, HAProxy retiró ambas réplicas
+y devolvió `503`. Al revocar el permiso reapareció el reparto 3 y 3. La
+[prueba de roles](../backend/internal/database/deployment_test.go) cubre la
+inicialización repetida, los permisos críticos y una migración ausente.
+
 Quedan pendientes la infraestructura del proveedor, el origen de producción,
 las condiciones de red reales y las mediciones de continuidad bajo carga.
 

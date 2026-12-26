@@ -400,8 +400,10 @@ APU_DATABASE_URL='postgres://apu:apu_local_only@localhost:5433/apu?sslmode=disab
 go run ./cmd/apu-api
 ```
 
-Al iniciar, el backend ejecuta las migraciones pendientes y expone autenticación
-por sesión. No existe registro público: el primer administrador se crea con el
+En local, el backend ejecuta las migraciones pendientes al iniciar. En staging
+y producción, [`apu-migrate` prepara la base](docs/despliegue.md#migraciones)
+antes del arranque con una cuenta separada de la API.
+El acceso usa sesiones y el primer administrador se crea con el
 comando documentado en `docs/docker.md`. El dashboard `/platform` permite
 crear organizaciones, invitar usuarios, asignar roles, controlar estados,
 revocar sesiones, consultar auditoría y gestionar suscripciones. El simulador

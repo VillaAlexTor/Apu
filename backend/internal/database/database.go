@@ -49,6 +49,8 @@ func ParseConfig(databaseURL, environment string) (*pgxpool.Config, error) {
 			return nil, transportErr
 		}
 	}
+	// Keep runtime and migration objects in the same explicitly selected schema.
+	conn.RuntimeParams["search_path"] = "public"
 	return poolConfig, nil
 }
 
@@ -56,7 +58,10 @@ func Open(ctx context.Context, poolConfig *pgxpool.Config) (*pgxpool.Pool, error
 	if err := migrate(ctx, poolConfig); err != nil {
 		return nil, err
 	}
+	return connect(ctx, poolConfig)
+}
 
+func connect(ctx context.Context, poolConfig *pgxpool.Config) (*pgxpool.Pool, error) {
 	pool, err := pgxpool.NewWithConfig(ctx, poolConfig)
 	if err != nil {
 		return nil, fmt.Errorf("open database pool: %w", err)

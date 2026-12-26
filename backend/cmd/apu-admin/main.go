@@ -49,9 +49,9 @@ func run(logger *slog.Logger) error {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	pool, err := database.Open(ctx, cfg)
+	pool, err := database.OpenAdmin(ctx, cfg, os.Getenv("APU_ENV"))
 	if err != nil {
-		return errors.New("could not connect to PostgreSQL or migrate the database")
+		return errors.New("could not open PostgreSQL, check connection, schema and administrator role")
 	}
 	defer pool.Close()
 

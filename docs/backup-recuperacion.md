@@ -25,9 +25,18 @@ Los valores definitivos de RPO/RTO se fijarán por plan. Propuesta inicial:
 2. Aislar el entorno afectado.
 3. Seleccionar punto de recuperación.
 4. Restaurar en entorno controlado.
-5. Verificar migraciones, aislamiento por tenant y consistencia.
-6. Reanudar servicios gradualmente.
-7. Documentar pérdida, tiempos y acciones correctivas.
+5. Verificar migraciones, [permisos de las cuentas](despliegue.md#migraciones),
+   aislamiento por organización y consistencia.
+6. Invalidar las sesiones, desafíos MFA, enlaces de recuperación, códigos
+   de respaldo, invitaciones pendientes, códigos de vinculación y reservas
+   WebSocket de la copia. Conservar los contadores de intentos. Hacerlo
+   antes de aceptar conexiones, incluso si la copia procede de un snapshot.
+7. Conciliar las bajas, los consentimientos retirados y los cambios de clave
+   posteriores al punto de restauración. Verificar el acceso de administradores
+   por un canal independiente. Mantener el segundo factor y prever la
+   reemisión de códigos de respaldo después de comprobar la identidad.
+8. Reanudar servicios gradualmente cuando se haya verificado el acceso.
+9. Documentar pérdida, tiempos y acciones correctivas.
 
 ## Pruebas
 
@@ -43,6 +52,14 @@ lectura y borrado. Distingue un dispositivo vinculado con la ubicación detenida
 de otro desvinculado. Verifica que un dispositivo revocado siga sin clave y que las
 restricciones impidan mezclar familias entre organizaciones. Al terminar
 elimina la copia. Este ensayo también se ejecuta en CI.
+
+El ensayo omite los datos de las tablas de sesiones, desafíos, enlaces de
+recuperación, códigos de respaldo, emparejamiento y reservas WebSocket al
+generar la copia lógica. Verifica que estén vacías y revoca solo los enlaces
+de invitación pendientes en el destino. Conserva los eventos de auditoría,
+los contadores de intentos y los estados históricos de las invitaciones.
+El guion permanece restringido a datos sintéticos. Las copias externas
+requieren comprobar la política de recuperación del proveedor.
 
 Después de la restauración, `pnpm test:compose` envejece solo los registros
 del entorno sintético. El perfil `retention` elimina las 35 muestras y los

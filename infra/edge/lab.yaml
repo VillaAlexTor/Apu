@@ -23,6 +23,7 @@ x-api: &api
   networks: [upstream, data]
   depends_on:
     postgres: {condition: service_healthy}
+    migrate: {condition: service_completed_successfully}
     edge: {condition: service_started}
   healthcheck:
     test: [CMD, wget, -qO-, http://127.0.0.1:8080/readyz]
@@ -51,6 +52,7 @@ services:
       - trust:/trust
       - tls:/tls
       - db:/db
+      - migrator:/migrator
       - api:/api
       - fixture:/fixture
 
@@ -74,6 +76,21 @@ services:
       interval: 2s
       timeout: 3s
       retries: 25
+
+  migrate:
+    <<: *locked
+    build: ../../backend
+    networks: [data]
+    environment:
+      APU_ENV: production
+      APU_RUNTIME_ROLE: apu_app
+    entrypoint: [sh, /migrate.sh]
+    volumes:
+      - ./migrate.sh:/migrate.sh:ro
+      - migrator:/run/migrator:ro
+      - trust:/run/trust:ro
+    depends_on:
+      postgres: {condition: service_healthy}
 
   edge:
     <<: *locked
@@ -131,6 +148,7 @@ networks:
 
 volumes:
   trust:
+  migrator:
   tls:
   api:
   db:

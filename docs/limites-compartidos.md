@@ -15,7 +15,7 @@ instancia o reiniciarla conserva los intentos acumulados.
    `sslrootcert`. También se admiten sockets Unix locales. El archivo Compose
    de desarrollo utiliza `local` y está pensado para datos sintéticos.
 
-   Las migraciones de arranque toman un bloqueo de sesión. Si hay
+   Las [migraciones](despliegue.md#migraciones) toman un bloqueo de sesión. Si hay
    un intermediario de conexiones, usa una conexión directa o agrupación por
    sesión durante el arranque.
 2. Distribuye la misma `APU_MFA_ENCRYPTION_KEY` mediante el gestor de secretos.
@@ -25,7 +25,7 @@ instancia o reiniciarla conserva los intentos acumulados.
    todas las instancias. Con la nueva clave se inician ventanas nuevas.
 3. En `staging` y `production`, configura `APU_ALLOWED_ORIGIN` con el origen
    HTTPS del panel. `APU_PASSWORD_RESET_BASE_URL` debe coincidir con él.
-4. Deja que la API aplique `00015_attempt_windows.sql` antes de actualizar
+4. Aplica las migraciones, incluida `00015_attempt_windows.sql`, antes de actualizar
    `apu-maintenance`. Las versiones anteriores usan memoria local. Retíralas
    del balanceador antes de considerar globales los límites.
 5. Comprueba `/readyz` en cada proceso antes de dirigir tráfico. Verifica la

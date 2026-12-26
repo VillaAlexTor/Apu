@@ -61,7 +61,14 @@ func TestLabSeed(t *testing.T) {
 	}
 	defer db.Close(ctx)
 	var safe bool
-	err = db.QueryRow(ctx, `SELECT current_database()='apu_edge_lab' AND NOT rolsuper
+	err = db.QueryRow(ctx, `SELECT current_database()='apu_edge_lab' AND current_user='apu_app' AND NOT rolsuper
+        AND NOT has_database_privilege(current_database(), 'CREATE,TEMPORARY')
+        AND NOT has_schema_privilege('public','CREATE')
+        AND NOT has_any_column_privilege('audit_log','UPDATE')
+        AND NOT has_table_privilege('audit_log','DELETE,TRUNCATE')
+        AND NOT has_column_privilege('users','platform_role','INSERT,UPDATE')
+        AND NOT has_column_privilege('usage_reports','ciphertext','SELECT')
+        AND NOT has_any_column_privilege('goose_db_version','INSERT,UPDATE')
         AND (SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid())
         AND NOT EXISTS (SELECT 1 FROM users) FROM pg_roles WHERE rolname=current_user`).Scan(&safe)
 	if err != nil || !safe {

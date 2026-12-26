@@ -25,6 +25,12 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
 RUN CGO_ENABLED=0 GOOS=linux go build \
     -trimpath \
     -ldflags="-s -w" \
+    -o /out/apu-migrate \
+    ./cmd/apu-migrate
+
+RUN CGO_ENABLED=0 GOOS=linux go build \
+    -trimpath \
+    -ldflags="-s -w" \
     -o /out/apu-maintenance \
     ./cmd/apu-maintenance
 
@@ -36,6 +42,7 @@ RUN apk add --no-cache ca-certificates tzdata \
 
 COPY --from=build /out/apu-api /usr/local/bin/apu-api
 COPY --from=build /out/apu-admin /usr/local/bin/apu-admin
+COPY --from=build /out/apu-migrate /usr/local/bin/apu-migrate
 COPY --from=build /out/apu-maintenance /usr/local/bin/apu-maintenance
 
 USER apu

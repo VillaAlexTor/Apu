@@ -104,6 +104,8 @@ jobs:
           npx --yes @apidevtools/swagger-cli@4.0.4 validate docs/api/openapi.yaml
       - name: Probar API y migraciones
         working-directory: backend
+        env:
+          APU_TEST_DATABASE_ROLES: "true"
         run: |
           go mod verify
           test -z "$(gofmt -l cmd internal | tee /dev/stderr)"

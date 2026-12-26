@@ -24,11 +24,12 @@ independientes. Nunca se reutilizan secretos entre entornos.
 
 | Variable | Componente | Obligatoria | Descripción |
 |---|---|---:|---|
-| `APU_ENV` | API, administración y mantenimiento | sí | `local`, `test`, `ci`, `staging` o `production` |
+| `APU_ENV` | API, migración, administración y mantenimiento | sí | `local`, `test`, `ci`, `staging` o `production`. El migrador independiente solo acepta los dos últimos |
 | `APU_BILLING_SIMULATOR` | API | opcional | `true` solo en local o test, desactivado por defecto salvo Compose local |
 | `APU_SUBSCRIPTION_GRACE` | API | opcional | gracia tras un fallo de pago de 0 a 720 horas, por defecto `72h` |
 | `APU_HTTP_ADDR` | API | sí | dirección y puerto de escucha |
-| `APU_DATABASE_URL` | API, administración y mantenimiento | sí | En staging y producción, cada destino TCP exige `sslmode=verify-full` y una autoridad de certificación de confianza |
+| `APU_DATABASE_URL` | API, migración, administración y mantenimiento | sí | Credencial separada por función. En staging y producción, cada destino TCP exige `sslmode=verify-full` y una autoridad de certificación de confianza |
+| `APU_RUNTIME_ROLE` | Solo `apu-migrate` | sí | Nombre del [usuario de la API](despliegue.md#migraciones), por ejemplo `apu_app`. Nunca su contraseña |
 | `APU_ALLOWED_ORIGIN` | API | sí | origen exacto autorizado para el dashboard |
 | `APU_TRUSTED_PROXY_CIDRS` | API | no | lista de redes CIDR separadas por comas. Vacía por defecto. Solo se acepta una IP en `X-Forwarded-For` desde esos intermediarios. Ver [límites compartidos](limites-compartidos.md) |
 | `APU_COOKIE_SECURE` | API | sí | exige cookies HTTPS; obligatorio en producción |

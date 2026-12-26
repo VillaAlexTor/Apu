@@ -57,6 +57,11 @@ los cupos concurrentes, los permisos de facturación, los pagos simulados y la
 migración de organizaciones anteriores. Sin la variable, Go omite la integración
 y ejecuta las pruebas unitarias.
 
+En un clúster desechable con permiso para crear y retirar roles, habilita
+`APU_TEST_DATABASE_ROLES=true` para probar además una cuenta de API temporal.
+La prueba usa una base nueva, comprueba los permisos y elimina primero la
+base y luego el rol. CI la activa en el servicio efímero de PostgreSQL.
+
 El flujo de GitHub Actions en `.github/workflows/quality.yml` ejecuta las pruebas
 con PostgreSQL 18, el análisis estático y de dependencias, la búsqueda de secretos,
 la validación de OpenAPI, la compilación del panel y las pruebas de navegador.

@@ -22,7 +22,9 @@ sintética. Carece de acceso directo a la base de datos.
 
 El [guion](../infra/edge/validate.ps1) comprueba lo siguiente.
 
-1. Las dos API arrancan en modo `production` sobre la misma base vacía.
+1. Un proceso `apu-migrate` prepara la base vacía y termina. Las dos API
+   arrancan en modo `production` con una [cuenta separada](despliegue.md#migraciones)
+   sin acceso a la credencial del propietario.
    PostgreSQL permite conexiones de red al rol de aplicación por TLS y
    autenticación SCRAM. Se comprueban la migración 16, los dos receptores
    de notificaciones y el cifrado de sus conexiones.
@@ -44,6 +46,9 @@ El [guion](../infra/edge/validate.ps1) comprueba lo siguiente.
    `attempt_windows`. Los dos procesos deben seguir respondiendo en `/healthz`
    mientras el balanceador los excluye por `/readyz`. Al restablecer el permiso
    se comprueba la recuperación sin reiniciar los procesos.
+7. Se concede permiso de edición sobre una única columna de auditoría en
+   la base temporal. El balanceador debe retirar ambas API y devolver `503`.
+   Tras corregir los permisos se exige de nuevo el reparto de consultas.
 
 El bloque `finally` retira el proyecto, sus volúmenes y las imágenes locales
 del ensayo. Si se interrumpe el proceso desde fuera, identificar primero
@@ -61,8 +66,10 @@ solo para ese proyecto.
   y restringir el acceso al origen.
 - El balanceo es rotativo y sin afinidad. Los [controles de salud](https://www.haproxy.com/documentation/haproxy-configuration-tutorials/reliability/health-checks/)
   consultan `/readyz` cada dos segundos. Dos fallos retiran una réplica y
-  dos aciertos la reincorporan. La prueba espera seis segundos tras cada
-  cambio de disponibilidad. Puede haber peticiones en curso o conexiones
+  dos aciertos la reincorporan. Las réplicas parten fuera de servicio.
+  El ensayo espera hasta 40 segundos a que HAProxy confirme el estado
+  esperado por su interfaz local `127.0.0.1:8404` dentro del contenedor.
+  Ese puerto no se publica. Puede haber peticiones en curso o conexiones
   interrumpidas durante ese intervalo.
 - El [tiempo de inactividad de los túneles](https://www.haproxy.com/documentation/haproxy-configuration-tutorials/protocol-support/websocket/)
   es de dos minutos para los latidos de 25 segundos. Se deshabilitaron los

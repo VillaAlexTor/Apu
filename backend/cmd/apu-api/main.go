@@ -70,9 +70,9 @@ func run(logger *slog.Logger) error {
 	rootContext, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	pool, err := database.Open(rootContext, cfg.databaseConfig)
+	pool, err := database.OpenAPI(rootContext, cfg.databaseConfig, cfg.environment)
 	if err != nil {
-		return errors.New("could not connect to PostgreSQL or migrate the database")
+		return errors.New("could not open PostgreSQL, check connection, schema and API role")
 	}
 	defer pool.Close()
 	counters, err := attempts.New(pool, cfg.mfaKey)
@@ -120,7 +120,7 @@ func run(logger *slog.Logger) error {
 
 	server := &http.Server{
 		Addr:              cfg.httpAddress,
-		Handler:           api.Handler(healthHandler(), readinessHandler(counters)),
+		Handler:           api.Handler(healthHandler(), readinessHandler(counters, pool, cfg.environment)),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      15 * time.Second,
@@ -310,11 +310,11 @@ func healthHandler() http.HandlerFunc {
 	}
 }
 
-func readinessHandler(counters *attempts.Store) http.HandlerFunc {
+func readinessHandler(counters *attempts.Store, pool *pgxpool.Pool, environment string) http.HandlerFunc {
 	return func(writer http.ResponseWriter, request *http.Request) {
 		ctx, cancel := context.WithTimeout(request.Context(), 2*time.Second)
 		defer cancel()
-		if err := counters.Ready(ctx); err != nil {
+		if counters.Ready(ctx) != nil || database.CheckAPIRole(ctx, pool, environment) != nil {
 			writeStatus(writer, http.StatusServiceUnavailable, "database_unavailable")
 			return
 		}
